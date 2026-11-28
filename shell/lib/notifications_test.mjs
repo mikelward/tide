@@ -582,3 +582,25 @@ test("muting an app takes down its popups, shown or queued, and keeps them live"
     assert.deepEqual(sh.expired, []);
     assert.deepEqual(mutedInQueue([mail], slackMuted), []);
 });
+
+test("waking a resting update that replaces a queued notification passes replaced to record and mark", () => {
+    const sh = shell(() => false);
+    const n1 = sh.note(1, { appName: "App", hints: { "x-canonical-private-synchronous": "sync" } });
+    const n2 = sh.note(2, { appName: "App", hints: { "x-canonical-private-synchronous": "sync" } });
+    sh.resting = [n1];
+    sh.queue = [n2];
+    sh.kept.add(1).add(2);
+    const markCalls = [];
+    const origMark = sh.d.mark;
+    sh.d.mark = (n, replaced) => {
+        markCalls.push([n.id, replaced?.id]);
+        origMark(n, replaced);
+    };
+    ingest(n1, true, sh.d);
+    assert.deepEqual(sh.queue, [n1]);
+    assert.deepEqual(sh.resting, []);
+    assert.ok(sh.expired.includes(n2));
+    assert.equal(sh.kept.has(2), false, "replaced queued notification is removed from history");
+    assert.deepEqual(markCalls, [[1, 2]], "mark receives replaced notification");
+});
+
