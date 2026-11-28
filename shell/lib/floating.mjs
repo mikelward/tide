@@ -349,8 +349,11 @@ function rulesError(list) {
         if (checked.error) {
             return checked.error;
         }
-        if (checked.rule.class !== list[i].class || (list[i].title !== undefined && checked.rule.title !== list[i].title)) {
+        if (checked.rule.class !== list[i].class) {
             return `rules entry ${i + 1}: ${JSON.stringify(list[i].class)} has space around it`;
+        }
+        if (typeof list[i].title === "string" && list[i].title !== "" && checked.rule.title !== list[i].title) {
+            return `rules entry ${i + 1}: ${JSON.stringify(list[i].title)} has space around it`;
         }
         if (seen.some(r => sameRule(r, checked.rule))) {
             return `rules entry ${i + 1}: ${describe(checked.rule)} is listed already`;

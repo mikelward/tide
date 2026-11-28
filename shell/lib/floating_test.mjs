@@ -457,3 +457,15 @@ test("the details go with the window into Floating now and the filled-in rule", 
     assert.deepEqual(prefilled([], w).details, w.details);
     assert.deepEqual(prefilled([], { class: "kitty", title: "t" }).details, [], "none known");
 });
+
+test("empty or null title is accepted as no title, and title whitespace errors name the title", () => {
+    const empty = parseFloatingFile(JSON.stringify({ rules: [{ class: "firefox", title: "" }] }));
+    assert.equal(empty.error, undefined);
+    assert.deepEqual(empty.rules, [{ class: "firefox" }]);
+    const nul = parseFloatingFile(JSON.stringify({ rules: [{ class: "firefox", title: null }] }));
+    assert.equal(nul.error, undefined);
+    assert.deepEqual(nul.rules, [{ class: "firefox" }]);
+    const padded = parseFloatingFile(JSON.stringify({ rules: [{ class: "firefox", title: " ^Library$ " }] }));
+    assert.match(padded.error, /" \^Library\$ " has space around it/);
+});
+
