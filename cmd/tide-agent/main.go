@@ -163,6 +163,7 @@ func run(stdin io.Reader, stdout, stderr io.Writer, cfg config) int {
 	// rest (a VPN's own dialog), and let each answer reach NetworkManager
 	// before the connection closes (replies.go sees it sent).
 	a.mu.Lock()
+	a.closing = true
 	for _, p := range a.requests {
 		p.cancel()
 	}

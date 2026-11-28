@@ -52,9 +52,20 @@ type agent struct {
 	// CancelGetSecrets.
 	requests map[string]*pending
 	// Requests being answered, so the helper exits only once each has its
-	// answer.
+	// answer. closing is set under mu before Wait, so Add never races Wait.
+	closing  bool
 	inflight sync.WaitGroup
 	kick     chan struct{}
+}
+
+func (a *agent) enter() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closing {
+		return false
+	}
+	a.inflight.Add(1)
+	return true
 }
 
 func (a *agent) logf(format string, args ...any) {
@@ -101,7 +112,9 @@ func (s secretAgent) GetSecrets(conn settings, path dbus.ObjectPath, setting str
 		a.logf("refused a request for secrets from %s, which isn't NetworkManager", sender)
 		return nil, nmError(errPermission, "only NetworkManager may ask")
 	}
-	a.inflight.Add(1)
+	if !a.enter() {
+		return nil, nmError(errNoSecrets, "the shell has gone")
+	}
 	defer a.inflight.Done()
 	key := string(path) + "\x00" + setting
 	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)

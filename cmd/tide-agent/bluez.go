@@ -227,7 +227,9 @@ func (b *btAgent) ask(dev dbus.ObjectPath, req request) (map[string]string, *dbu
 		b.a.logf("%s asked to pair while the session is locked; rejected", name)
 		return nil, btError(errBTRejected, "the session is locked")
 	}
-	b.a.inflight.Add(1)
+	if !b.a.enter() {
+		return nil, btError(errBTCanceled, "the shell has gone")
+	}
 	defer b.a.inflight.Done()
 	ctx, cancel, end, _ := b.begin("")
 	defer end()
@@ -376,13 +378,15 @@ func (b *btAgent) display(dev dbus.ObjectPath, msg string) *dbus.Error {
 		b.a.logf("%s asked to pair while the session is locked; rejected", name)
 		return btError(errBTRejected, "the session is locked")
 	}
+	if !b.a.enter() {
+		return btError(errBTCanceled, "the shell has gone")
+	}
 	ctx, cancel, end, mine := b.begin(dev)
 	req := request{
 		Kind: "bt-display", Title: "Bluetooth pairing", Fields: []field{},
 		Message:    strings.ReplaceAll(msg, "DEVICE", "“"+name+"”"),
 		Connection: connInfo{ID: name, UUID: string(dev), Type: "bluetooth"},
 	}
-	b.a.inflight.Add(1)
 	go func() {
 		defer b.a.inflight.Done()
 		// shell.ask takes it down in the shell when ctx ends first.
