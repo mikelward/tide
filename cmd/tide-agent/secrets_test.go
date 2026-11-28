@@ -155,3 +155,40 @@ func TestWEPKeysShareOneFlagsProperty(t *testing.T) {
 		t.Errorf("wep-key3's flags = %d, want always-ask from wep-key-flags", got)
 	}
 }
+
+func TestAgentOwnedBitmasks(t *testing.T) {
+	conn := settings{
+		"802-1x": {
+			"private-key-password":       v("pk"),
+			"private-key-password-flags": v(uint32(secretAgentOwned | secretNotRequired)),
+			"password":                   v("ephemeral"),
+			"password-flags":             v(uint32(secretAgentOwned | secretNotSaved)),
+		},
+		"vpn": {
+			"data":    v(map[string]string{"password-flags": "5", "otp-flags": "3"}),
+			"secrets": v(map[string]string{"password": "vp", "otp": "vo"}),
+		},
+	}
+	want := []saved{
+		{"802-1x", "private-key-password", "pk"},
+		{"vpn", "password", "vp"},
+	}
+	if got := agentOwned(conn); !reflect.DeepEqual(got, want) {
+		t.Errorf("agentOwned = %v, want %v", got, want)
+	}
+}
+
+func TestAgentEnterAfterClosing(t *testing.T) {
+	a := &agent{}
+	if !a.enter() {
+		t.Fatal("enter() returned false before closing")
+	}
+	a.inflight.Done()
+	a.mu.Lock()
+	a.closing = true
+	a.mu.Unlock()
+	if a.enter() {
+		t.Fatal("enter() returned true after closing")
+	}
+	a.inflight.Wait()
+}

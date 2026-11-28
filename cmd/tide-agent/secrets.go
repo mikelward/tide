@@ -201,18 +201,22 @@ type saved struct {
 	setting, key, value string
 }
 
+func isAgentSaved(flags uint32) bool {
+	return flags&secretAgentOwned != 0 && flags&secretNotSaved == 0
+}
+
 func agentOwned(conn settings) []saved {
 	var out []saved
 	for setting, keys := range secretKeys {
 		for _, k := range keys {
 			v := str(conn[setting], k)
-			if v != "" && flagsOf(conn, setting, k) == secretAgentOwned {
+			if v != "" && isAgentSaved(flagsOf(conn, setting, k)) {
 				out = append(out, saved{setting, k, v})
 			}
 		}
 	}
 	for k, v := range vpnSecrets(conn) {
-		if v != "" && flagsOf(conn, "vpn", k) == secretAgentOwned {
+		if v != "" && isAgentSaved(flagsOf(conn, "vpn", k)) {
 			out = append(out, saved{"vpn", k, v})
 		}
 	}
