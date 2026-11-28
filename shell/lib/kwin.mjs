@@ -227,8 +227,9 @@ export function launcherWindows(windows, info, desktops, attention = []) {
 export function launcherWorkspaces(desktops, current, windows, info, attention = []) {
     return desktops.map((d) => {
         const here = windows.filter((w) => {
-            const on = info[w.uuid]?.desktops;
-            return on !== undefined && (on.length === 0 || on.includes(d.id));
+            const entry = info[w.uuid];
+            const on = entry?.desktops;
+            return on !== undefined && !entry.skip && (on.length === 0 || on.includes(d.id));
         });
         return {
             id: d.id,
