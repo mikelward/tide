@@ -900,7 +900,7 @@ PanelWindow {
             }
 
             Text {
-                visible: root.rows.length === 0
+                visible: root.rows.length === 0 && root.asking === "" && Switcher.emptyText(root.tab, root.query) === ""
                 width: parent.width
                 topPadding: 12
                 bottomPadding: 12
