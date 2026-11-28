@@ -19,6 +19,7 @@ import (
 // tabs to the shell on stdout and the shell's asks back to them, a JSON
 // object per line each way.
 type relay struct {
+	logMu sync.Mutex
 	log   io.Writer
 	outMu sync.Mutex
 	out   *json.Encoder
@@ -28,6 +29,8 @@ type relay struct {
 }
 
 func (r *relay) logf(format string, args ...any) {
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
 	fmt.Fprintf(r.log, "tide-tabs: "+format+"\n", args...)
 }
 

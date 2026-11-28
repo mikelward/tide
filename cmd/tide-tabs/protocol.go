@@ -128,13 +128,16 @@ func parseActivate(b []byte) (activate, error) {
 	if raw.Type != "activate" {
 		return a, fmt.Errorf("unknown type %q", raw.Type)
 	}
-	if err := json.Unmarshal(raw.TabID, &a.TabID); err != nil {
+	var tabID, windowID *int
+	if err := json.Unmarshal(raw.TabID, &tabID); err != nil || tabID == nil {
 		return a, errors.New("activate without a whole-number tabId")
 	}
-	if err := json.Unmarshal(raw.WindowID, &a.WindowID); err != nil {
+	if err := json.Unmarshal(raw.WindowID, &windowID); err != nil || windowID == nil {
 		return a, errors.New("activate without a whole-number windowId")
 	}
 	a.Type = "activate"
 	a.Source = raw.Source
+	a.TabID = *tabID
+	a.WindowID = *windowID
 	return a, nil
 }

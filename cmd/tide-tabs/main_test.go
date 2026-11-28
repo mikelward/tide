@@ -74,10 +74,42 @@ func TestParseActivate(t *testing.T) {
 	if err != nil || a != (activate{Type: "activate", Source: "1", TabID: 12, WindowID: 1}) {
 		t.Fatalf("got %+v, %v", a, err)
 	}
-	for _, bad := range []string{`{"type":"activate","tabId":12}`, `{"type":"activate","tabId":"12","windowId":1}`, `{"type":"activate","tabId":1.5,"windowId":1}`, `{"type":"close","tabId":1,"windowId":1}`} {
+	for _, bad := range []string{
+		`{"type":"activate","tabId":12}`,
+		`{"type":"activate","tabId":"12","windowId":1}`,
+		`{"type":"activate","tabId":1.5,"windowId":1}`,
+		`{"type":"activate","source":"1","tabId":null,"windowId":1}`,
+		`{"type":"activate","source":"1","tabId":1,"windowId":null}`,
+		`{"type":"close","tabId":1,"windowId":1}`,
+	} {
 		if _, err := parseActivate([]byte(bad)); err == nil {
 			t.Errorf("%s: no error", bad)
 		}
+	}
+}
+
+func TestLogfConcurrent(t *testing.T) {
+	var rb, hb bytes.Buffer
+	r := &relay{log: &rb}
+	h := &host{log: &hb}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			r.logf("relay %d", i)
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			h.logf("host %d", i)
+		}(i)
+	}
+	wg.Wait()
+	if got := strings.Count(rb.String(), "\n"); got != 8 {
+		t.Errorf("relay logged %d lines, want 8", got)
+	}
+	if got := strings.Count(hb.String(), "\n"); got != 8 {
+		t.Errorf("host logged %d lines, want 8", got)
 	}
 }
 
