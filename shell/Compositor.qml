@@ -331,21 +331,20 @@ Singleton {
         }
         onStarted: madeReader.started = true
         onExited: (code, status) => {
+            madeReader.started = true;
             if (code !== 0) {
                 console.warn(`tide: couldn't run hyprctl workspaces: it exited ${code}, so new named workspaces may be out of order on the bar`);
                 madeReader.settleWith(null);
             }
-            if (madeReader.again) {
-                madeReader.again = false;
-                root.readMade();
-            }
         }
         onRunningChanged: {
-            if (madeReader.running || madeReader.started) {
+            if (madeReader.running) {
                 return;
             }
-            console.warn("tide: couldn't start hyprctl workspaces, so new named workspaces may be out of order on the bar");
-            madeReader.settleWith(null);
+            if (!madeReader.started) {
+                console.warn("tide: couldn't start hyprctl workspaces, so new named workspaces may be out of order on the bar");
+                madeReader.settleWith(null);
+            }
             if (madeReader.again) {
                 madeReader.again = false;
                 root.readMade();
