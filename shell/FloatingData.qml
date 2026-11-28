@@ -366,7 +366,7 @@ Singleton {
             const active = Compositor.tidewmActive;
             const error = root.prefillFor(Compositor.tidewm
                 ? (active ? { class: active.app, title: active.title, details: [] } : null)
-                : Rules.windowOf(Hyprland.activeToplevel));
+                : Rules.windowOf(FocusData.active));
             if (error !== "") {
                 Launcher.run(Report.notifyCommand("No floating rule to fill in", error), ok => {
                     if (!ok) {
