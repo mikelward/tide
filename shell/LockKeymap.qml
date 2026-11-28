@@ -47,12 +47,26 @@ Scope {
         // Quickshell reports a command that can't start (no hyprctl on
         // PATH) only by stopping without `started` (shell/lib/launch.mjs).
         property bool started: false
+        property bool streamDone: false
         property bool answered: false
+        property var pendingAnswer: null
 
         function lookUp() {
             started = false;
+            streamDone = false;
             answered = false;
+            pendingAnswer = null;
             running = true;
+        }
+
+        function finish() {
+            if (running || answered || (started && !streamDone)) {
+                return;
+            }
+            answered = true;
+            const answer = pendingAnswer ?? { type: "answer", keymap: null };
+            pendingAnswer = null;
+            root.layoutEvent(answer);
         }
 
         command: root.tidewm ? [root.msg, "--type", "get_inputs"] : ["hyprctl", "devices", "-j"]
@@ -64,12 +78,14 @@ Scope {
                 if (keyboard === null) {
                     console.warn(`${root.name}: ${devices.command.join(" ")} gave no keyboard; the layout's name stays hidden`);
                 }
-                devices.answered = true;
-                root.layoutEvent(Object.assign({ type: "answer", keymap: null }, keyboard));
+                devices.pendingAnswer = Object.assign({ type: "answer", keymap: null }, keyboard);
+                devices.streamDone = true;
+                devices.finish();
             }
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             if (code !== 0) {
                 console.warn(`${root.name}: ${devices.command.join(" ")} exited ${code}`);
             }
@@ -81,10 +97,7 @@ Scope {
             if (!started) {
                 console.warn(`${root.name}: couldn't start ${root.reader}; the layout's name stays hidden`);
             }
-            // No output to answer with: the read is over all the same.
-            if (!answered) {
-                root.layoutEvent({ type: "answer", keymap: null });
-            }
+            finish();
         }
     }
 

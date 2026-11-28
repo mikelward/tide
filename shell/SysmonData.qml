@@ -361,6 +361,7 @@ Singleton {
                 }
             }
             onExited: (exitCode, status) => {
+                proc.started = true;
                 proc.code = exitCode;
                 handle({ type: "exited", code: exitCode });
             }
