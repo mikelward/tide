@@ -68,6 +68,11 @@ PanelWindow {
         if (command === null) {
             return;
         }
+        if (shots.running) {
+            shots.pendingFor = root.session;
+            shots.pendingCommand = command;
+            return;
+        }
         shots.takingFor = root.session;
         shots.command = command;
         shots.running = true;
@@ -77,12 +82,32 @@ PanelWindow {
         id: shots
 
         property int takingFor: 0
+        property int pendingFor: 0
+        property var pendingCommand: null
 
         onExited: (code, status) => {
+            if (shots.takingFor !== root.session) {
+                return;
+            }
             if (code !== 0) {
                 console.warn(`tide: the overview's grim -T exited ${code}; some windows show their icon`);
             }
             root.shotsFor = shots.takingFor;
+        }
+        onRunningChanged: {
+            if (running || shots.pendingCommand === null) {
+                return;
+            }
+            const cmd = shots.pendingCommand;
+            const sess = shots.pendingFor;
+            shots.pendingCommand = null;
+            shots.pendingFor = 0;
+            if (sess !== root.session) {
+                return;
+            }
+            shots.takingFor = sess;
+            shots.command = cmd;
+            shots.running = true;
         }
     }
 
