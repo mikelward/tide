@@ -1348,12 +1348,30 @@ min_version() {
     done
 }
 
-# dnf_known prints the name of each of its arguments dnf has a package for,
-# failing when dnf does. The format ends in a real newline: dnf 5 needs one,
-# and dnf 4 adds its own, leaving a blank line.
+# dnf_known prints each of its arguments dnf has a package for, failing when
+# dnf does. Virtual provides (such as pkgconfig(expat)) resolve to their
+# providing package's name under --queryformat '%{name}', so those are queried
+# with --provides instead and matched by capability name. The format ends in a
+# real newline: dnf 5 needs one, and dnf 4 adds its own, leaving a blank line.
 dnf_known() {
-    dnf repoquery -q --queryformat '%{name}
-' "$@"
+    _dk_plain=
+    _dk_vprov=
+    for _dk_arg in "$@"; do
+        case "$_dk_arg" in
+            *"("*) _dk_vprov="$_dk_vprov $_dk_arg" ;;
+            *) _dk_plain="$_dk_plain $_dk_arg" ;;
+        esac
+    done
+    if test -n "$_dk_plain"; then
+        # shellcheck disable=SC2086  # word-split the package list
+        dnf repoquery -q --queryformat '%{name}
+' $_dk_plain || return 1
+    fi
+    if test -n "$_dk_vprov"; then
+        # shellcheck disable=SC2086  # word-split the virtual-provide list
+        _dk_provs=$(dnf repoquery -q --provides $_dk_vprov) || return 1
+        printf '%s\n' "$_dk_provs" | awk '{ print $1 }'
+    fi
 }
 
 # pacman_known prints the name of each of its arguments in pacman's sync

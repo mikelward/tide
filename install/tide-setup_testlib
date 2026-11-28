@@ -136,10 +136,24 @@ if test "\$1" = repoquery; then
         printf "%s\\n" "\${FAKE_DNF_WLROOTS:-wlroots-devel}"
         exit 0
     fi
+    if test "\$3" = --provides; then
+        shift 3
+        for pkg; do
+            case " \$FAKE_MISSING " in *" \$pkg "*) continue ;; esac
+            printf "%s = 1.0\\n" "\$pkg"
+        done
+        exit 0
+    fi
     shift 3
     for pkg; do
         case " \$FAKE_MISSING " in *" \$pkg "*) continue ;; esac
-        printf "%s\\n" "\$pkg"
+        case "\$pkg" in
+            pkgconfig\\(*\\))
+                _pc=\${pkg#pkgconfig(}
+                printf "%s-devel\\n" "\${_pc%)}"
+                ;;
+            *) printf "%s\\n" "\$pkg" ;;
+        esac
     done
     exit 0
 fi
