@@ -704,7 +704,8 @@ pgrep_err=$(mktemp) || {
     echo "$prog: couldn't create a temporary file" >&2
     exit 1
 }
-trap 'rm -f "$pgrep_err"' EXIT
+agent_err=
+trap 'rm -f "$pgrep_err" "$agent_err"' EXIT
 # Each daemon runs once, in the unit that owns it: one started by hand or
 # left from another session isn't supervised or stopped with this one.
 for pair in hypridle=hypridle.service swaync=tide.service \
@@ -850,7 +851,7 @@ done
 tide_cmd=${TIDE_CMD:-$(dirname "$0")/tide}
 agent_err=$(mktemp) || {
     echo "$prog: couldn't create a temporary file" >&2
-    exit 2
+    exit 1
 }
 if agent_state=$(sh "$tide_cmd" network-agent 2>"$agent_err"); then
     agent_on=1

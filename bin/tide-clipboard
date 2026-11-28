@@ -126,13 +126,13 @@ settings() {
                 ;;
             max_items)
                 case "$value" in
-                    '' | *[!0-9]* | 0) echo "$prog store: $conf: max_items is a whole number above 0, not '$value'" >&2 ;;
+                    '' | *[!0-9]* | 0*) echo "$prog store: $conf: max_items is a whole number above 0, not '$value'" >&2 ;;
                     *) max=$value ;;
                 esac
                 ;;
             max_age_days)
                 case "$value" in
-                    '' | *[!0-9]* | 0) echo "$prog store: $conf: max_age_days is a whole number above 0, not '$value'" >&2 ;;
+                    '' | *[!0-9]* | 0*) echo "$prog store: $conf: max_age_days is a whole number above 0, not '$value'" >&2 ;;
                     *) age=$value ;;
                 esac
                 ;;
@@ -474,7 +474,7 @@ store() {
         esac
     done
     case "$max" in
-        '' | *[!0-9]* | 0)
+        '' | *[!0-9]* | 0*)
             echo "$prog store: --max-items must be a whole number above 0, not '$max'" >&2
             exit 2
             ;;

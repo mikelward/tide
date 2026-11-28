@@ -467,6 +467,9 @@ check "app-classes exits 0" test $? -eq 0
 check "app-classes prints the program and its classes" \
     test "$(cat "$tmp/out")" = "google-calendar
 chrome-calendar.google.com__-Default"
+run FAKE_OPENER_STATUS=3 "$qs" app-classes -- "$fake/gio" trash file.txt
+check "app-classes falls back to gio when gio isn't opening" test $? -eq 0
+check "and prints gio" test "$(cat "$tmp/out")" = "gio"
 run "$qs" app-classes
 check "app-classes needs a command" test $? -eq 2
 

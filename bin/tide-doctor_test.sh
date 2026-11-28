@@ -1494,6 +1494,24 @@ check "and says to run make install" \
 doctor_out=$(env PATH="$fake:$PATH" XDG_CURRENT_DESKTOP=GNOME sh bin/tide doctor 2>&1)
 check "tide doctor runs it" contains "$doctor_out" "tide-doctor: not in a tide session"
 
+# Second mktemp (agent_err) failure exits 1 (not 2, which means outside a session).
+healthy
+mktemp_dir=$tmp/mktemp-fail
+mkdir "$mktemp_dir"
+cat > "$mktemp_dir/mktemp" <<'FAKE'
+#!/bin/sh
+if test -e "$FAKE_TMP/mktemp-once"; then
+    exit 1
+fi
+: > "$FAKE_TMP/mktemp-once"
+exec /usr/bin/mktemp "$@"
+FAKE
+chmod +x "$mktemp_dir/mktemp"
+run PATH="$mktemp_dir:$fake:$tmp/qs-bin:$PATH"
+check "agent_err mktemp failure exits 1, not 2" test "$status" -eq 1
+check "and reports the temp file failure" contains "$(cat "$tmp/err")" "couldn't create a temporary file"
+rm -f "$tmp/mktemp-once"
+
 if command -v shellcheck >/dev/null 2>&1; then
     check "shellcheck passes" shellcheck -s sh "$doctor" bin/tide-doctor_test.sh
 fi

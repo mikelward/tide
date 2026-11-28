@@ -73,9 +73,11 @@ cat > "$FAKE_DIR/typed"
 FAKE
 chmod +x "$fake"/*
 base=$tmp/base
-mkdir "$base"
+no_jq=$tmp/no-jq
+mkdir "$base" "$no_jq"
 for t in jq tr cat mktemp rm printf grep chmod awk; do
     p=$(command -v "$t") && ln -s "$p" "$base/$t"
+    test "$t" = jq || { test -n "$p" && ln -s "$p" "$no_jq/$t"; }
 done
 export PATH="$fake:$base"
 
@@ -209,6 +211,11 @@ check "an unknown field is a usage error" test $? -eq 2
 reset
 "$cmd" unlock
 check "unlock runs rbw unlock" contains "$(cat "$tmp/log")" "rbw unlock"
+
+reset
+out=$(PATH="$fake:$no_jq" "$cmd" list 2>&1)
+check "list fails when jq isn't installed" test $? -eq 1
+check "saying jq isn't installed" contains "$out" "jq isn't installed"
 
 printf 'tide-fill_test: %d passed, %d failed\n' "$passes" "$failures"
 test "$failures" -eq 0
