@@ -568,6 +568,17 @@ reset
 check "an unknown command is a usage error" test $? -eq 2
 "$cmd" store --max-items 0 </dev/null >/dev/null 2>&1
 check "--max-items must be above 0" test $? -eq 2
+"$cmd" store --max-items 00 </dev/null >/dev/null 2>&1
+check "--max-items rejects leading zeros" test $? -eq 2
+"$cmd" store --max-items 08 </dev/null >/dev/null 2>&1
+check "--max-items rejects octal-looking numbers" test $? -eq 2
+
+reset
+printf 'max_items=00\nmax_age_days=08\n' > "$conf"
+out=$(copy_text "octal-safe" 2>&1)
+check "leading-zero settings in conf don't break storing or wipe history" test "$(history)" = "octal-safe|"
+check "leading-zero max_items is reported" contains "$out" "max_items is a whole number above 0, not '00'"
+check "leading-zero max_age_days is reported" contains "$out" "max_age_days is a whole number above 0, not '08'"
 
 if command -v shellcheck >/dev/null 2>&1; then
     check "shellcheck passes" shellcheck -s sh "$cmd" bin/tide-clipboard_test.sh

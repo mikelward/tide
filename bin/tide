@@ -632,12 +632,16 @@ focused_workspace() {
 command_classes() {
     runs=$(command_program "$@")
     case "${runs##*/}" in
-        xdg-open | gio) opener_classes "$@" ;;
-        *)
-            printf '%s\n' "${runs##*/}"
-            desktop_classes "${runs##*/}" "$@"
+        xdg-open | gio)
+            status=0
+            opener_classes "$@" || status=$?
+            if test "$status" -ne 3; then
+                return "$status"
+            fi
             ;;
     esac
+    printf '%s\n' "${runs##*/}"
+    desktop_classes "${runs##*/}" "$@"
 }
 
 # The window classes the command's app may have, as JSON strings, for the
