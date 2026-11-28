@@ -19,7 +19,7 @@ Scope {
                 const w = Compositor.tidewmActive;
                 active = w ? { address: w.address, workspace: w.workspaceName } : null;
             } else {
-                const t = Hyprland.activeToplevel;
+                const t = FocusData.active;
                 active = t ? { address: Ws.normalizeAddress(t.address), workspace: t.workspace?.name ?? "" } : null;
             }
             const r = Min.minimizeFrom(active);
