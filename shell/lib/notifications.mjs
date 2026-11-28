@@ -433,8 +433,9 @@ export function ingest(notification, update, d) {
         d.setResting(result.resting);
         replaced = result.replaced;
     }
-    d.record(notification, update ? undefined : replaced);
-    d.mark(notification, update ? undefined : replaced);
+    const replacing = replaced !== null ? replaced : (update ? undefined : null);
+    d.record(notification, replacing);
+    d.mark(notification, replacing);
     restMuted(d);
     if (replaced) {
         replaced.expire();
