@@ -216,20 +216,21 @@ func run(args []string, env []string, stdout, stderr io.Writer) int {
 	// and before the command runs, so an app that's already running can't
 	// activate its window ahead of them. That costs the shell about 4 ms
 	// over 300 entries.
-	return extendFromEntries(app, runs, settings, *pid, env, stderr)
+	words, _ := lineWords(flags.Arg(0), env)
+	return extendFromEntries(app, runs, words, settings, *pid, env, stderr)
 }
 
 // extendFromEntries adds the classes app's desktop entries name to its
 // grant for pid.
 // A desktop entry that couldn't be read is reported, and none are added.
-func extendFromEntries(app, runs string, settings []string, pid int, env []string, stderr io.Writer) int {
+func extendFromEntries(app, runs string, words, settings []string, pid int, env []string, stderr io.Writer) int {
 	status := 0
 	more, err := desktopClasses(runs, settings, env)
 	if err != nil {
 		fmt.Fprintf(stderr, "tide: couldn't read every desktop entry for %s's focus grant: %v\n", app, err)
 		status = 1
 	}
-	more = appendNew(more, webAppClasses(nil, runs, env)...)
+	more = appendNew(more, webAppClasses(words, runs, env)...)
 	if len(more) == 0 {
 		return status
 	}

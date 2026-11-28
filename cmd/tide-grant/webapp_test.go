@@ -101,3 +101,18 @@ func TestRunenvIsAWrapper(t *testing.T) {
 		t.Errorf("--classes runenv google-chat = %d, %q; want 0, its --app window's class", status, stdout.String())
 	}
 }
+
+func TestRunExtendsGrantWithChromeAppClass(t *testing.T) {
+	log, path := fakeHyprctl(t, "ok")
+	t.Setenv("PATH", path)
+	env := append([]string{"PATH=" + path, "XDG_CURRENT_DESKTOP=tide"}, dataEnv("/nonexistent", "/nonexistent")...)
+	var stdout, stderr bytes.Buffer
+	if status := run([]string{"--pid", "4242", "google-chrome --app=https://calendar.google.com"}, env, &stdout, &stderr); status != 0 {
+		t.Fatalf("run = %d, stderr %q", status, stderr.String())
+	}
+	want := `eval tide_focus.grant("google-chrome", 4242, ` + key + `)` + "\n" +
+		`eval tide_focus.extend("google-chrome", { "chrome-calendar.google.com__-Default" }, 4242, ` + key + `)`
+	if got := readLog(t, log); got != want {
+		t.Errorf("hyprctl got %q, want %q", got, want)
+	}
+}
