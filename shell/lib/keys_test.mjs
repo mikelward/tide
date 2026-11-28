@@ -50,6 +50,8 @@ test("a key given as the string it was written as reads as Hyprland reads it", (
     assert.equal(keysLabel(64, "SUPER + code:28"), "Super+code:28");
     assert.equal(keysLabel(64 | 1, "SUPER+SHIFT+period"), "Super+Shift+.");
     assert.equal(keysLabel(0, "ctrl + alt + Delete"), "Ctrl+Alt+Delete");
+    assert.equal(keysLabel(0, "Shift+Mod4+q"), "Super+Shift+Q");
+    assert.equal(keysLabel(0, "ALT + CTRL + SUPER + t"), "Super+Ctrl+Alt+T");
 });
 
 test("the listing gives each binding's keys and description, in its order", () => {

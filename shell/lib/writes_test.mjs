@@ -153,3 +153,14 @@ test("a reload tide-msg left unsent to an older tidewm is deferred, not failed, 
     assert.equal(r.action, null);
     assert.equal(r.state.failure, "");
 });
+
+test("a newer on-disk read during an apply isn't marked applied when the older apply finishes", () => {
+    let r = targetWritten(started("x", "y").state, "");
+    assert.deepEqual(r.action, { apply: true });
+    r = readTarget(r.state, "z");
+    r = wantTarget(r.state, "z");
+    assert.equal(r.action, null, "one step at a time");
+    r = targetApplied(r.state, "");
+    assert.equal(r.state.applied, "y");
+    assert.deepEqual(r.action, { apply: true }, "z still needs to be applied");
+});

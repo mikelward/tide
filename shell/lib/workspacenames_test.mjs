@@ -633,3 +633,15 @@ test("a muted entry that's only .desktop is refused, since it would match nothin
     assert.match(checkMuteEntry(".desktop").error, /isn't an app ID/);
     assert.deepEqual(checkMuteEntry(" org.telegram.desktop "), { entry: "org.telegram.desktop" });
 });
+
+test("homeAppArrived and homeSweep treat spanned and case-variant home workspaces as home", () => {
+    const rules = { inApps: ["slack"], resolved: {} };
+    assert.equal(homeAppArrived(NO_UNCOVERED, { address: "0x1", app: "slack", workspace: "in@DP-2" }, "in", rules).move, false);
+    assert.equal(homeAppArrived(NO_UNCOVERED, { address: "0x2", app: "slack", workspace: "In" }, "in", rules).move, false);
+    const swept = homeSweep(["0x1", "0x2", "0x3"], [
+        { address: "0x1", app: "slack", workspace: "in@DP-2" },
+        { address: "0x2", app: "slack", workspace: "In" },
+        { address: "0x3", app: "slack", workspace: "work@DP-2" },
+    ], "in", rules);
+    assert.deepEqual(swept.move, ["0x3"]);
+});

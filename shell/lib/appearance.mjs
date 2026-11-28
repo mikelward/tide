@@ -230,6 +230,13 @@ export function placed(s, place) {
     return Object.assign({}, s, { latitude: s.latitude ?? place.latitude, longitude: s.longitude ?? place.longitude });
 }
 
+// Whether two time strings name the same time of day ("07:00" and "7:00").
+function sameTime(a, b) {
+    const ta = parseTime(a);
+    const tb = parseTime(b);
+    return ta !== null && tb !== null ? ta.h === tb.h && ta.min === tb.min : a === b;
+}
+
 // Whether merged settings work together, the time zone's `place` filling
 // in a location: null, or what's wrong.
 export function checkSettings(s, place = null) {
@@ -237,7 +244,7 @@ export function checkSettings(s, place = null) {
     if (s.mode === "sun" && (s.latitude === undefined || s.longitude === undefined)) {
         return NEEDS_PLACE;
     }
-    if (s.mode === "schedule" && s.light === s.dark) {
+    if (s.mode === "schedule" && sameTime(s.light, s.dark)) {
         return "light and dark must be different times";
     }
     return null;
@@ -603,7 +610,7 @@ export function steppedTime(text, steps) {
 // past it, the time stays where it is.
 export function steppedTimePast(text, steps, other) {
     const next = steppedTime(text, steps);
-    if (next !== other) {
+    if (!sameTime(next, other)) {
         return next;
     }
     const past = steppedTime(next, Math.sign(steps));
@@ -1558,11 +1565,13 @@ export function framingCaption(name, image, screen, position = "fill") {
     if (bars.y > 0) {
         return `${size}: shows all of it at ${w}×${h}, with ${bars.y} px bars top and bottom`;
     }
-    if (px(t.top + t.bottom, h) > 0) {
-        return `${size}: scaled to ${w}×${h}, trims ${Math.round((t.top + t.bottom) * 100)}% of its height (${parts(t.top, "top", t.bottom, "bottom", h)})`;
+    const vParts = parts(t.top, "top", t.bottom, "bottom", h);
+    if (vParts !== "") {
+        return `${size}: scaled to ${w}×${h}, trims ${Math.round((t.top + t.bottom) * 100)}% of its height (${vParts})`;
     }
-    if (px(t.left + t.right, w) > 0) {
-        return `${size}: scaled to ${w}×${h}, trims ${Math.round((t.left + t.right) * 100)}% of its width (${parts(t.left, "left", t.right, "right", w)})`;
+    const hParts = parts(t.left, "left", t.right, "right", w);
+    if (hParts !== "") {
+        return `${size}: scaled to ${w}×${h}, trims ${Math.round((t.left + t.right) * 100)}% of its width (${hParts})`;
     }
     return `${size}: shows all of it, scaled to ${w}×${h}`;
 }

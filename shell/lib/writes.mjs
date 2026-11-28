@@ -15,8 +15,9 @@
 //     written over it.
 //   step: "", "writing" or "applying".
 //   writing: the text being written.
+//   applying: the text being applied.
 //   failure: why the last write or apply failed, or "".
-export const TARGET = Object.freeze({ wanted: null, onDisk: null, applied: null, known: false, step: "", writing: null, failure: "" });
+export const TARGET = Object.freeze({ wanted: null, onDisk: null, applied: null, known: false, step: "", writing: null, applying: null, failure: "" });
 
 // The next write or apply, if one is due and none is in flight: a write
 // when the file says something else, then an apply when the program
@@ -29,7 +30,7 @@ function nextStep(state) {
         return { state: Object.assign({}, state, { step: "writing", writing: state.wanted }), action: { write: state.wanted } };
     }
     if (state.wanted !== state.applied) {
-        return { state: Object.assign({}, state, { step: "applying" }), action: { apply: true } };
+        return { state: Object.assign({}, state, { step: "applying", applying: state.onDisk }), action: { apply: true } };
     }
     return { state: state.failure === "" ? state : Object.assign({}, state, { failure: "" }), action: null };
 }
@@ -98,9 +99,9 @@ export function targetWritten(state, error) {
 // The apply is done (`error` "") or failed, as targetWritten.
 export function targetApplied(state, error) {
     if (error) {
-        return { state: Object.assign({}, state, { step: "", failure: error }), action: null };
+        return { state: Object.assign({}, state, { step: "", applying: null, failure: error }), action: null };
     }
-    return nextStep(Object.assign({}, state, { step: "", applied: state.onDisk }));
+    return nextStep(Object.assign({}, state, { step: "", applied: state.applying, applying: null }));
 }
 
 // `tide-msg --if-current`'s exit status when it didn't send the command:
