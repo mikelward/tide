@@ -92,6 +92,23 @@ first_line() {
     printf '%s\n' "${_out:-unknown}" | head -n 1
 }
 
+# `tidewm -v` prints "dwl VERSION" on stderr and exits 1, as dwl does.
+tidewm_version() {
+    if ! command -v tidewm >/dev/null 2>&1; then
+        echo "not installed"
+        return
+    fi
+    if _out=$(tidewm -v 2>&1); then
+        printf '%s\n' "${_out:-unknown}" | head -n 1
+        return
+    fi
+    _line=$(printf '%s\n' "$_out" | head -n 1)
+    case "$_line" in
+        "dwl "?* | "tidewm "?*) printf '%s\n' "$_line" ;;
+        *) echo "unknown (${_line:-tidewm failed})" ;;
+    esac
+}
+
 version_file=${TIDE_VERSION_FILE:-${XDG_DATA_HOME:-$HOME/.local/share}/tide/version}
 version=unknown
 if test -r "$version_file"; then
@@ -111,7 +128,7 @@ if test -n "$kde"; then
 else
     case ":$desktop:" in
         *:tidesway:*) compositor="tidesway: $(first_line tidesway -v)" ;;
-        *:tidewm:*) compositor="tidewm: $(first_line tidewm -v)" ;;
+        *:tidewm:*) compositor="tidewm: $(tidewm_version)" ;;
         *) compositor="Hyprland: $(first_line Hyprland --version)" ;;
     esac
 fi

@@ -202,6 +202,16 @@ EOF
 DESKTOP=tidewm:tide run
 check "tidewm's session names tidewm's version" contains "$report" "- Compositor: tidewm: tidewm 1.2.3"
 check "and has all of tidewm's lines" contains "$report" "ipc: client 3 dropped"
+# Real tidewm -v prints "dwl VERSION" on stderr and exits 1.
+cat > "$fake/tidewm" <<'EOF'
+#!/bin/sh
+echo "dwl 0.7-tide" >&2
+exit 1
+EOF
+chmod +x "$fake/tidewm"
+reset
+DESKTOP=tidewm:tide run
+check "tidewm -v exiting 1 with dwl VERSION still reports the version" contains "$report" "- Compositor: tidewm: dwl 0.7-tide"
 DESKTOP=tidewm:tidesway:tide run
 check "tidesway's names tidesway's" contains "$report" "- Compositor: tidesway: tidesway 1.2.3"
 
