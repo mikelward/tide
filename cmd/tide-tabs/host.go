@@ -41,6 +41,7 @@ type hostConfig struct {
 // relay's socket), for as long as Chrome keeps the port open.
 type host struct {
 	cfg    hostConfig
+	logMu  sync.Mutex
 	log    io.Writer
 	outMu  sync.Mutex
 	out    io.Writer
@@ -57,6 +58,8 @@ func (h *host) toBrowser(v any) error {
 }
 
 func (h *host) logf(format string, args ...any) {
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
 	fmt.Fprintf(h.log, "tide-tabs: "+format+"\n", args...)
 }
 
