@@ -102,6 +102,19 @@ wlroots_env() {
         LDFLAGS="-Wl,-rpath,$_we_dir/lib${LDFLAGS:+ $LDFLAGS}" "$@"
 }
 
+# wlroots_have_dep DIR VERSION MODULE...: whether every MODULE is at least
+# VERSION in DIR or on the system. Checked one module at a time, since
+# pkgconf's --atleast-version with multiple modules succeeds when any one
+# matches.
+wlroots_have_dep() {
+    _whd_dir=$1
+    _whd_ver=$2
+    shift 2
+    for _whd_mod in "$@"; do
+        wlroots_env "$_whd_dir" pkg-config --atleast-version="$_whd_ver" "$_whd_mod" || return 1
+    done
+}
+
 # build_wlroots DIR SRC [FOR]: builds the wlroots group into DIR, cloning
 # each pin into SRC/NAME, in deps.lock's order, adding to $build_log, for
 # FOR, tidewm unless it says another. A pin whose
@@ -116,8 +129,8 @@ build_wlroots() {
         test -n "$name" || continue
         _bw_min=$(wlroots_dep_minimum "$name")
         if test -n "$_bw_min"; then
-            # shellcheck disable=SC2086  # the modules, split on purpose
-            if wlroots_env "$_bw_dir" pkg-config --atleast-version=$_bw_min; then
+            # shellcheck disable=SC2086  # version then modules, split on purpose
+            if wlroots_have_dep "$_bw_dir" $_bw_min; then
                 detail "Using the distro's $name, which is new enough for wlroots"
                 continue
             fi

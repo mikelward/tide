@@ -248,7 +248,7 @@ teardown
 # 0.20 needs: they build first, in deps.lock's order, then wlroots.
 setup; ARGS=(--tidewm); run FAKE_MISSING=libwlroots-0.20-dev FAKE_PKG_OLD="wayland-server libdrm xkbcommon pixman-1"
 check "old dependencies, setup succeeds" test "$status" -eq 0
-check "it asks pkg-config for wlroots' least versions" has "$calls" "pkg-config --atleast-version=1.24.0 wayland-server wayland-scanner"
+check "it asks pkg-config for wlroots' least versions" has "$calls" "pkg-config --atleast-version=1.24.0 wayland-server"
 for dep in wayland libdrm libxkbcommon pixman; do
     check "an old $dep is built" has "$calls" "meson install -C $T/src/tidewm-build/$dep/build"
 done
@@ -259,6 +259,12 @@ for dep in wayland libdrm libxkbcommon pixman wlroots; do
     order="$order $(line_of "meson setup $T/src/tidewm-build/$dep/build")"
 done
 check "they build in deps.lock's order, wlroots last" test "$(printf '%s\n' $order | sort -n | tr '\n' ' ')" = "${order# } "
+teardown
+
+# When wayland-server is new enough but wayland-scanner is old, wayland still builds.
+setup; ARGS=(--tidewm); run FAKE_MISSING=libwlroots-0.20-dev FAKE_PKG_OLD="wayland-scanner"
+check "old wayland-scanner alone still checks wayland-scanner separately" has "$calls" "pkg-config --atleast-version=1.24.0 wayland-scanner"
+check "and builds wayland" has "$calls" "meson install -C $T/src/tidewm-build/wayland/build"
 teardown
 
 # A moved wlroots tag isn't built, and nor is tidewm.
