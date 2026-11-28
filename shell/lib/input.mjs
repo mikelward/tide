@@ -703,7 +703,17 @@ export function withDeviceSetting(localText, name, key, value, sharedText = null
     }
     const settings = local.settings;
     const devices = Object.assign({}, settings.devices || {});
-    devices[name] = Object.assign({}, ownDevice(devices, name), { [key]: value });
+    const dev = Object.assign({}, ownDevice(devices, name));
+    if (value === undefined) {
+        delete dev[key];
+    } else {
+        dev[key] = value;
+    }
+    if (Object.keys(dev).length === 0) {
+        delete devices[name];
+    } else {
+        devices[name] = dev;
+    }
     settings.devices = devices;
     if (deviceSection(name, key) === "keyboard") {
         const error = pairError(merged(sharedText, settings));
