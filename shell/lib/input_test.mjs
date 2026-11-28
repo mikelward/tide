@@ -602,3 +602,25 @@ test("a kind with no slider, as a hidden slider on another row has, gives no sli
     assert.equal(nudged("toggle", 1, 1), 1);
     assert.ok(Number.isNaN(sliderValue("toggle", 0.5)));
 });
+
+test("clearing a per-device keyboard setting validates against the shared device setting it will inherit", () => {
+    // Clearing variant would inherit shared's 2-variant "dvorak," against local's 1 layout "us" — must be refused.
+    const sharedBad = JSON.stringify({
+        keyboard: { layout: "us", variant: "" },
+        devices: { kb: { layout: "us,de", variant: "dvorak," } },
+    });
+    const localBad = JSON.stringify({ devices: { kb: { layout: "us", variant: "dvorak" } } });
+    const refused = withDeviceSetting(localBad, "kb", "variant", undefined, sharedBad);
+    assert.ok(refused.error, "must refuse clearing variant when inherited shared variant mismatches local layout");
+
+    // Clearing variant inherits shared's 1-variant "dvorak" against local's 1 layout "us" — must succeed.
+    const sharedGood = JSON.stringify({
+        keyboard: { layout: "us,de", variant: "dvorak," },
+        devices: { kb: { layout: "us", variant: "dvorak" } },
+    });
+    const localGood = JSON.stringify({ devices: { kb: { layout: "us", variant: "colemak" } } });
+    const ok = withDeviceSetting(localGood, "kb", "variant", undefined, sharedGood);
+    assert.equal(ok.error, undefined, `unexpected error: ${ok.error}`);
+    assert.equal(loadInput(sharedGood, ok.text).error, undefined);
+});
+
