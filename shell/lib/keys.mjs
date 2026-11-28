@@ -64,10 +64,7 @@ export function keyLabel(key) {
 // so there all it can say is that it's one.
 export function keysLabel(modmask, key, keycode = 0) {
     if (key.includes("+")) {
-        return key.split("+").map(k => k.trim()).filter(k => k !== "").map(k => {
-            const upper = k.toUpperCase();
-            return Object.prototype.hasOwnProperty.call(MODIFIER_NAMES, upper) ? MODIFIER_NAMES[upper] : keyLabel(k);
-        }).join("+");
+        return keysId(key);
     }
     const mods = MODIFIERS.filter(([bit]) => (modmask & bit) !== 0).map(([, name]) => name);
     let last = "a keycode";

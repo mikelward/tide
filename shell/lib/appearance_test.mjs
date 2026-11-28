@@ -1813,3 +1813,14 @@ test("sunrise and sunset wait for the time zone's city past tide-tz's retry", ()
     // tide-tz answered, with a city or without one: no more waiting
     assert.equal(placeAwaited(true, 0), false);
 });
+
+test("schedule checks and stepping compare parsed times, ignoring leading zeroes", () => {
+    const r = loadAppearance('{"mode": "schedule", "light": "07:00", "dark": "7:00"}', null);
+    assert.deepEqual(r.errors, ["appearance.json: light and dark must be different times"]);
+    assert.equal(steppedTimePast("07:15", 1, "7:30"), "07:45");
+});
+
+test("framingCaption omits empty trim parentheses when each side rounds to 0 px", () => {
+    const caption = framingCaption("DP-1", { width: 2560, height: 1441 }, { width: 1920, height: 1080 }, "fill");
+    assert.ok(!caption.includes("()"), `unexpected empty trim details: ${caption}`);
+});

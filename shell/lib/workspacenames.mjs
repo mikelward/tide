@@ -531,7 +531,7 @@ export function homeAppArrived(list, w, home, rules) {
     if (!isHomeApp(w.app, rules.inApps, rules.resolved)) {
         return { list: uncoveredOpened(list, w.address, w.app, rules), move: false };
     }
-    return { list, move: w.workspace !== home };
+    return { list, move: !sameName(workspaceOf(w.workspace), home) };
 }
 
 // After an apply of `rules`: {list, move}, `move` the addresses to send
@@ -551,7 +551,7 @@ export function homeSweep(list, windows, home, rules) {
             kept.push(address);
             continue;
         }
-        if (w.workspace && w.workspace !== home && !String(w.workspace).startsWith("special:")) {
+        if (w.workspace && !sameName(workspaceOf(w.workspace), home) && !String(w.workspace).startsWith("special:")) {
             move.push(address);
         }
     }
