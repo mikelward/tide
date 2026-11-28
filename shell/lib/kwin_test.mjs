@@ -196,3 +196,15 @@ test("a window on every desktop wanting attention marks none of them", () => {
     const infos = parseInfo([info("kitty", []), info("firefox", [D2])].join("\n"), [SHELL, FIREFOX]);
     assert.deepEqual(launcherWorkspaces(desktops, current, windows, infos, [SHELL]).map((w) => w.urgent), [false, false]);
 });
+
+test("a skipSwitcher window is not counted on workspaces", () => {
+    const { desktops, current } = parseDesktops(DESKTOPS);
+    const windows = parseWindows(MATCH);
+    const infos = parseInfo([info("kitty", [D1]), info("plasmashell", [D2], ',"skipSwitcher":{"type":"b","data":true}')].join("\n"), [SHELL, FIREFOX]);
+    const ws = launcherWorkspaces(desktops, current, windows, infos, [FIREFOX]);
+    assert.deepEqual(ws.map((w) => [w.name, w.state, w.count, w.app, w.urgent]), [
+        ["in", "current", 1, "kitty", false],
+        ["re", "empty", 0, "", false],
+    ]);
+});
+
