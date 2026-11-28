@@ -389,7 +389,10 @@ mkdir -p "$tmp/tidewm-config/hypr"
 # tidewm_start [VAR=VALUE...]: what the wrapper's tidewm and its startup
 # command print, with the shell's config under $tmp/tidewm-config.
 tidewm_start() {
-    env PATH="$tmp/tidewm-bin:/usr/bin:/bin" HOME="$tmp/tidewm-home" XDG_CONFIG_HOME="$tmp/tidewm-config" "$@" /bin/sh "$tidewm_wrapper" -c x 2>/dev/null
+    (
+        unset WAYLAND_DISPLAY DISPLAY SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE
+        env PATH="$tmp/tidewm-bin:/usr/bin:/bin" HOME="$tmp/tidewm-home" XDG_CONFIG_HOME="$tmp/tidewm-config" "$@" /bin/sh "$tidewm_wrapper" -c x 2>/dev/null
+    )
 }
 mkdir -p "$tmp/tidewm-home"
 : > "$tmp/logged"
