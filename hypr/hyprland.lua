@@ -1464,6 +1464,7 @@ if qs and type(qs.cycle) == "function" and type(hl.is_key_down) == "function"
     -- one's modifiers with Escape.
     local function cycle_keys_now()
         local up, back, escape = {}, {}, {}
+        local seen_back, seen_escape = {}, {}
         local b = named_by.swap_master
         for _, k in ipairs(b and b.bound or {}) do
             local parts = {}
@@ -1489,9 +1490,19 @@ if qs and type(qs.cycle) == "function" and type(hl.is_key_down) == "function"
             if held and last then
                 local mods = table.concat(parts, " + ")
                 if not shift then
-                    table.insert(back, mods .. " + SHIFT + " .. last)
+                    local bk = mods .. " + SHIFT + " .. last
+                    local bid = key_id(bk)
+                    if not seen_back[bid] then
+                        seen_back[bid] = true
+                        table.insert(back, bk)
+                    end
                 end
-                table.insert(escape, mods .. " + escape")
+                local ek = mods .. " + escape"
+                local eid = key_id(ek)
+                if not seen_escape[eid] then
+                    seen_escape[eid] = true
+                    table.insert(escape, ek)
+                end
             end
         end
         return { up = up, back = back, escape = escape }
@@ -3127,7 +3138,7 @@ _G.conf_outputs = {
         for _, output in ipairs(outputs) do
             hl.monitor(copy_rule(default_monitor, output))
         end
-        restack_monitors(outputs, lid.panel)
+        restack_monitors(outputs, lid.closed and lid.panel or nil)
     end,
 }
 
@@ -3137,7 +3148,7 @@ _G.conf_outputs = {
 -- the rule was for.
 hl.on("monitor.added", function()
     if next(tide_named) ~= nil or #tide_monitors > 0 then
-        restack_monitors(nil, lid.panel)
+        restack_monitors(nil, lid.closed and lid.panel or nil)
     end
 end)
 --------------------------------------------------------------------------------
@@ -3419,7 +3430,9 @@ do
                 return real_bind(keys, ...)
             end
             hl.unbind = function(keys, ...)
-                local_keys[key_id(keys)] = "unbound"
+                if in_submap == 0 then
+                    local_keys[key_id(keys)] = "unbound"
+                end
                 return real_unbind(keys, ...)
             end
             hl.monitor = function(t)
@@ -3505,7 +3518,7 @@ do
             -- so they're added again with it, under the local file's and a
             -- closed lid's, as a reload of tide's settings would add them.
             if local_catchall then
-                restack_monitors(nil, lid.panel)
+                restack_monitors(nil, lid.closed and lid.panel or nil)
             end
             -- The named bindings give up the keys it took, and the list
             -- for tide's Keyboard shortcuts drops them.

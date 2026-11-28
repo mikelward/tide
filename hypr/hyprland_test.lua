@@ -4161,6 +4161,50 @@ test("a key hyprland.local.lua binds without an unbind first is reported", funct
     same({}, listed_keys().files.keys)
 end)
 
+test("a key hyprland.local.lua unbinds in its own submap leaves the global named binding alone", function()
+    load({ ["local"] = "hl.define_submap('mine', function() hl.unbind('SUPER + T') end)" })
+    same({ "SUPER + T" }, listed_keys().terminal.keys)
+    write(TIDE_KEYS, [[return { keys = { terminal = { "SUPER + T" } } }]])
+    conf_keys.reload()
+    same({ "SUPER + T" }, listed_keys().terminal.keys)
+    eq(0, #S.notifications)
+end)
+
+test("multiple swap_master bindings sharing a modifier bind Escape once without error", function()
+    load({
+        layout = CYCLE_LAYOUT,
+        files = { [TIDE_KEYS] = [[return { keys = { swap_master = { "ALT + Tab", "ALT + grave" } } }]] },
+    })
+    S.keys_down[64] = true
+    run("ALT + Tab")
+    timers()
+    truthy(S.binds["|ALT + escape"], "Escape bound while cycling")
+end)
+
+test("restack_monitors after lid_open does not re-disable the internal panel before monitor.added", function()
+    load({
+        monitors = {
+            { name = "eDP-1", x = 0, y = 0, mode = { width = 1920, height = 1080 } },
+            { name = "DP-1", x = 1920, y = 0, mode = { width = 1920, height = 1080 } },
+        },
+        files = { [TIDE_OUTPUTS] = [[return { outputs = { { output = "DP-1", mode = "1920x1080@60" } } }]] },
+    })
+    -- Close the lid (disables eDP-1), then open it (re-enables eDP-1,
+    -- keeping lid.panel set until eDP-1's monitor.added arrives).
+    bound("switch:on:Lid Switch").target()
+    bound("switch:off:Lid Switch").target()
+    local before = #S.monitors
+    conf_outputs.reload()
+    local disabled_edp = false
+    for i = before + 1, #S.monitors do
+        if S.monitors[i].output == "eDP-1" and S.monitors[i].disabled then
+            disabled_edp = true
+        end
+    end
+    eq(false, disabled_edp, "eDP-1 must not be re-disabled after lid open")
+end)
+
+
 --------------------------------------------------------------------------------
 -- Lua 5.5, Hyprland's, makes a for loop's variables constant, so assigning
 -- to one stops the config at load. The tests run on 5.4 too, which allows
