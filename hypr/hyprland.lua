@@ -1268,7 +1268,7 @@ local function app(cmd, id)
     if not tide_session then
         return exec(cmd)
     end
-    return exec("tide launch --app '" .. (id or "*") .. "' -- " .. cmd)
+    return exec("tide launch --app " .. sh_quote(id or "*") .. " -- " .. cmd)
 end
 
 -- A binding's options with what it does, for tide's Keys page (tide SPEC.md
@@ -1344,7 +1344,7 @@ end
 -- Applications: tide's, then the `apps` option's. Super+D is left for
 -- hyprland.local.lua.
 bind("terminal", key("T"), app(terminal, terminal_app), does("Terminal"))
-bind("files", key("E"), app(opts.files or ("xdg-open " .. home)), does("Files"))
+bind("files", key("E"), app(opts.files or ("xdg-open " .. sh_quote(home))), does("Files"))
 if opts.apps then
     opts.apps({ bind = bind, fixed = fixed, key = key, app = app, exec = exec, does = does, terminal = terminal })
 end
@@ -3276,17 +3276,24 @@ local function apply_tide_workspaces()
     -- for its part of the main monitor's (tide SPEC.md §6.5, Monitors).
     local monitor = before.monitor or first_monitor()
     local rule = hl.workspace_rule({ workspace = "name:" .. ws.home, persistent = true, default = true, monitor = monitor })
+    local made = before.made or {}
+    local target = "name:" .. ws.home .. " silent"
     for i, pattern in ipairs(ws.in_apps) do
-        hl.window_rule({
-            name = "tide-home-app-" .. i,
+        local name = "tide-home-app-" .. i
+        local rule_def = {
+            name = name,
             match = { class = pattern },
-            workspace = "name:" .. ws.home .. " silent",
-        })
+        }
+        if made[name] ~= target then
+            rule_def.workspace = target
+            made[name] = target
+        end
+        hl.window_rule(rule_def)
     end
     for i = #ws.in_apps + 1, before.apps do
         hl.window_rule({ name = "tide-home-app-" .. i, enabled = false, match = { class = "^$" } })
     end
-    tide_workspaces = { home = ws.home, standing = ws.standing, rule = rule, monitor = monitor, apps = #ws.in_apps }
+    tide_workspaces = { home = ws.home, standing = ws.standing, rule = rule, monitor = monitor, apps = #ws.in_apps, made = made }
     if pinned then
         local ok, err = pcall(pinned.set, ws.pinned)
         if not ok then

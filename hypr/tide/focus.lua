@@ -101,6 +101,7 @@ local state = {
     waiting = {}, -- addresses of windows left unfocused, oldest first
     shell_order = nil, -- every marked window, oldest first, from the shell
     since_order = {}, -- addresses left waiting since the shell's last order, oldest first
+    cancel_gen = 0, -- incremented by cancel_grants so late timers dropped by expire() also cancel
 }
 
 -- The clock is a field so the tests can drive it.
@@ -270,6 +271,7 @@ end
 -- Anything you do after launching cancels every grant: a slow app mustn't
 -- take focus from whatever you moved on to. `cause` says what that was.
 local function cancel_grants(cause)
+    state.cancel_gen = state.cancel_gen + 1
     local apps = {}
     for _, g in ipairs(state.grants) do
         if g.live then
@@ -297,6 +299,7 @@ local function same_app_as_active(w)
 end
 
 local focusing = false
+local minimizing = false
 
 local function focus_address(address)
     -- The flag must drop even if building or sending the dispatch throws, or
@@ -731,9 +734,11 @@ function M.minimize(address, name)
         before = used_before(address, windows, monitor)
     end
     focusing = true -- Hyprland focuses a window as it moves this one
+    minimizing = true
     local ok, err = pcall(function()
         hl.dispatch(hl.dsp.window.move({ workspace = MINIMIZED .. name, follow = false, window = "address:" .. address }))
     end)
+    minimizing = false
     focusing = false
     if not ok then
         error(err, 0)
@@ -818,7 +823,7 @@ function M.on_active(w, reason)
     state.active = w and active_record(w) or nil
     state.workspace = active_workspace_id()
     local address = state.active and state.active.address
-    if address then
+    if address and not minimizing then
         -- However you got there, it isn't waiting now, and the shell clears
         -- its marks too, so it's off the shell's list until it says again.
         forget(address)
@@ -1016,7 +1021,7 @@ end
 -- the list (the timer ran late) still falls back here; only one used or
 -- canceled doesn't.
 local function lapse(g)
-    if not g.live then
+    if not g.live or g.gen ~= state.cancel_gen then
         return -- used, or canceled by you moving on
     end
     g.live = false
@@ -1073,7 +1078,7 @@ end
 function M.grant_or_recent(app)
     local ids = app_ids(app, "grant_or_recent")
     expire()
-    local g = { app = ids[1], apps = ids, at = M.clock(), live = true }
+    local g = { app = ids[1], apps = ids, at = M.clock(), live = true, gen = state.cancel_gen }
     table.insert(state.grants, g)
     hl.timer(function()
         lapse(g)

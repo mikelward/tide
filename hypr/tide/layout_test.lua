@@ -2029,5 +2029,21 @@ test("Hyprland's monitors or windows that can't be read do nothing", function()
     eq(#hl.dispatched, n, "nothing")
 end)
 
+test("moving a window onto an empty workspace clears arriving so a later unfloat uses new_window", function()
+    local qs, layout = two_monitors()
+    -- Monitor 1 has workspace 1 with window 1; monitor 2 has empty workspace 2 (never laid out).
+    lay(layout, HD, 1, { 1 })
+    hl.active_window = "0x101"
+    qs.move_side(1)
+    -- First layout on workspace 2 with window 1 alone (st.seen was nil).
+    lay(layout, HD, 2, { 1 })
+    -- Open window 2 on workspace 2 (new_window defaults to "end": {1, 2}).
+    lay(layout, HD, 2, { 1, 2 })
+    -- Float window 1 (leaves {2}), then unfloat it (returns as new -> should go to end {2, 1}, not stale left edge {1, 2}).
+    lay(layout, HD, 2, { 2 })
+    lay(layout, HD, 2, { 2, 1 })
+    eq(order_of(qs, 2), "0x102 0x101", "unfloated window 1 lands at end, not stale arriving slot")
+end)
+
 print(string.format("%d passed, %d failed", passed, failures))
 os.exit(failures == 0 and 0 or 1)

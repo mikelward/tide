@@ -332,6 +332,9 @@ local function recalculate(ctx)
         return direction.landing(slots, a.d, a.from)
     end
     st.order = st.seen and follow(st, now, place_new) or now
+    if arriving and arriving.ws == id and index_of(now, arriving.address) then
+        arriving = nil
+    end
     st.seen = now
     -- Whatever made another window the master (Alt+Tab, a new window
     -- placed as the master, Super+Shift+K), the one it took over from is

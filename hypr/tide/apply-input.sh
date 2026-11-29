@@ -238,6 +238,7 @@ fi
 # Iterate line by line -- device names contain spaces before Hyprland's
 # lowercasing/hyphenation on some setups, so don't split on spaces.
 status=0
+set -f
 IFS='
 '
 for name in $names; do
