@@ -135,8 +135,10 @@ type fakeKeyring struct {
 	creates int
 	// The session secrets travel under, and how many have opened; a
 	// keyring that restarts forgets its session.
-	session  dbus.ObjectPath
-	sessions int
+	session    dbus.ObjectPath
+	sessions   int
+	createHit  chan struct{}
+	createGate chan struct{}
 }
 
 var errNoSession = dbus.NewError("org.freedesktop.Secret.Error.NoSession", []any{"The session does not exist"})
@@ -201,7 +203,17 @@ func (c keyringCollection) CreateItem(props map[string]dbus.Variant, secret secr
 	c.k.mu.Lock()
 	c.k.creates++
 	prompt, known := c.k.prompt, c.k.known(secret.Session)
+	hit, gate := c.k.createHit, c.k.createGate
 	c.k.mu.Unlock()
+	if hit != nil {
+		select {
+		case hit <- struct{}{}:
+		default:
+		}
+	}
+	if gate != nil {
+		<-gate
+	}
 	if !known {
 		return "/", "/", errNoSession
 	}
@@ -1006,4 +1018,43 @@ func TestNetworkManagerRestartingMidRegistrationRegistersWithTheNewOne(t *testin
 	own(t, c, nmName)
 	close(fb.gate)
 	expect(fc, register)
+}
+
+func TestSaveSecretsFinishesBeforeShutdown(t *testing.T) {
+	w := newWorld(t, defaultTimeout)
+	hit := make(chan struct{}, 1)
+	gate := make(chan struct{})
+	w.keyring.mu.Lock()
+	w.keyring.createHit = hit
+	w.keyring.createGate = gate
+	w.keyring.mu.Unlock()
+
+	// Start a GetSecrets waiting on the shell so we can observe shutdown
+	// reaching a.closing/a.inflight.Wait without sleeping.
+	getCh := w.getSecrets(w.nm, psk(0), "802-11-wireless-security", nil, flagAllowInteraction)
+	w.expect("request")
+
+	agent := w.nm.Object(w.agentName(), agentPath)
+	conn := wifi(map[string]dbus.Variant{"key-mgmt": v("wpa-psk"), "psk": v("saved-psk"), "psk-flags": v(uint32(secretAgentOwned))})
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Call(agentIface+".SaveSecrets", 0, conn, dbus.ObjectPath("/x")).Err
+	}()
+	select {
+	case <-hit:
+	case <-time.After(patience):
+		t.Fatal("CreateItem never reached")
+	}
+	// Close stdin to trigger shutdown while SaveSecrets is mid-call on session bus.
+	w.toShell.Close()
+	if r := w.result(getCh); errName(r.err) != errNoSecrets {
+		close(gate)
+		t.Fatalf("GetSecrets err = %v, want %s", r.err, errNoSecrets)
+	}
+	// Release CreateItem once shutdown has canceled GetSecrets and is waiting on inflight.
+	close(gate)
+	if err := <-done; err != nil {
+		t.Fatalf("SaveSecrets failed during shutdown: %v", err)
+	}
+	w.expectNM("unregister")
 }

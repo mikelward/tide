@@ -169,6 +169,10 @@ func (s secretAgent) SaveSecrets(conn settings, path dbus.ObjectPath, sender dbu
 	if !a.fromNM(sender) {
 		return nmError(errPermission, "only NetworkManager may save")
 	}
+	if !a.enter() {
+		return nmError(errFailed, "the agent is shutting down")
+	}
+	defer a.inflight.Done()
 	c := info(conn)
 	// As nm-applet and GNOME Shell do: what's saved is what the connection
 	// now holds, so a secret that's no longer agent-owned goes.
@@ -189,6 +193,10 @@ func (s secretAgent) DeleteSecrets(conn settings, path dbus.ObjectPath, sender d
 	if !a.fromNM(sender) {
 		return nmError(errPermission, "only NetworkManager may delete")
 	}
+	if !a.enter() {
+		return nmError(errFailed, "the agent is shutting down")
+	}
+	defer a.inflight.Done()
 	c := info(conn)
 	if err := a.keys.remove(c.UUID); err != nil {
 		a.logf("couldn't delete %s's saved secrets: %v", c.ID, err)

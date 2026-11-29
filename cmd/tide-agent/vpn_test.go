@@ -303,3 +303,17 @@ func TestFindPluginInAFolderNamedLikeAPattern(t *testing.T) {
 		}
 	}
 }
+
+func TestRunOwnWindowRejectsOversizedOutput(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "noisy-dialog")
+	// Writes > 1 MiB (maxDialogOutput) continuously so an unclosed pipe blocks
+	// unless runOwnWindow errors and terminates the child.
+	writeFile(t, script, "#!/bin/sh\nexec yes xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", 0o755)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*1e9)
+	defer cancel()
+	_, err := runOwnWindow(ctx, plugin{authDialog: script}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "printed more than any dialog does") {
+		t.Fatalf("got %v, want oversized output error", err)
+	}
+}
