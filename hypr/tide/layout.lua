@@ -667,7 +667,8 @@ local function sides(vertical)
     for _, w in ipairs(wins) do
         local address, ws, box = field(w, "address"), workspace_key(field(w, "workspace")), box_of(w)
         if address == me then
-            mine = { address = address, ws = ws, box = box, floating = field(w, "floating") }
+            mine = { address = address, ws = ws, box = box, floating = field(w, "floating"),
+                fullscreen = field(w, "fullscreen") }
         end
         if field(w, "mapped") and not field(w, "hidden") and not field(w, "floating") and ws ~= nil and box then
             by_ws[ws] = by_ws[ws] or {}
@@ -777,15 +778,21 @@ end
 -- fit (direction.place), and keeps focus. Past the last monitor, nothing.
 -- Hyprland's monitor move keeps its offset from the monitor's corner, and
 -- its resize keeps its center, so the resize comes before the move.
+-- A fullscreen or maximized window only changes monitor: its box is the
+-- whole monitor, Hyprland refuses to resize or move it, and it carries the
+-- window's restore box across the monitor move itself.
 local function move_float(d, list, here, mine)
     local mon = direction.next_monitor(here, list, d)
     if not mon or mon.active == nil then
         return
     end
-    -- Turned boxes leave `area` as it is, so this is the same either way.
-    local to = direction.place(mine.box, here.area, mon.area)
     local w = selector(mine.address)
     hl.dispatch(hl.dsp.window.move({ monitor = mon.name, follow = true, window = w }))
+    if (tonumber(mine.fullscreen) or 0) ~= 0 then
+        return
+    end
+    -- Turned boxes leave `area` as it is, so this is the same either way.
+    local to = direction.place(mine.box, here.area, mon.area)
     if to.w ~= mine.box.w or to.h ~= mine.box.h then
         hl.dispatch(hl.dsp.window.resize({ x = to.w, y = to.h, window = w }))
     end
