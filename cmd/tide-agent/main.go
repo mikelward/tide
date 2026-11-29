@@ -78,7 +78,15 @@ func run(stdin io.Reader, stdout, stderr io.Writer, cfg config) int {
 		}
 		return 1
 	}
-	// Each connection closes only once the calls it received are answered.
+	// Each connection closes only once the calls it received are answered,
+	// with sys closing before session so any handler finishing on sys still
+	// has the session bus (keyring) open.
+	var closeSession func()
+	defer func() {
+		if closeSession != nil {
+			closeSession()
+		}
+	}()
 	sysReplies := newReplies(stderr, cfg.sending)
 	sys, err := cfg.system(sysReplies.options()...)
 	if err != nil {
@@ -90,7 +98,7 @@ func run(stdin io.Reader, stdout, stderr io.Writer, cfg config) int {
 	if err != nil {
 		return fault("couldn't connect to the session bus: %v", err)
 	}
-	defer sessionReplies.close(session)
+	closeSession = func() { sessionReplies.close(session) }
 
 	a := &agent{
 		sys: sys, session: session, shell: shell,

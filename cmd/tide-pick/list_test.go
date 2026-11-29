@@ -208,3 +208,17 @@ func TestPassesOverALinkUpItsOwnFolders(t *testing.T) {
 		}
 	}
 }
+
+func TestSkipsFilenamesWithTabs(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, filepath.Join(dir, "ok.png"), 2, 1)
+	writePNG(t, filepath.Join(dir, "bad\tname.png"), 2, 1)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--list", dir}, &stdout, &stderr, nil)
+	if code != 0 {
+		t.Fatalf("got %d %q", code, stderr.String())
+	}
+	if stdout.String() != "2\t1\t"+filepath.Join(dir, "ok.png")+"\n" {
+		t.Fatalf("got %q, want only ok.png", stdout.String())
+	}
+}

@@ -251,6 +251,8 @@ func runExternal(ctx context.Context, p plugin, args []string, input []byte) ([]
 	return out.Bytes(), nil
 }
 
+var errDialogTooMuch = errors.New("the dialog printed more than any dialog does")
+
 type limitWriter struct {
 	w io.Writer
 	n int
@@ -258,10 +260,32 @@ type limitWriter struct {
 
 func (l *limitWriter) Write(b []byte) (int, error) {
 	if len(b) > l.n {
-		return 0, errors.New("the dialog printed more than any dialog does")
+		return 0, errDialogTooMuch
 	}
 	l.n -= len(b)
 	return l.w.Write(b)
+}
+
+type limitReader struct {
+	r io.Reader
+	n int64
+}
+
+func (l *limitReader) Read(p []byte) (int, error) {
+	if l.n <= 0 {
+		var one [1]byte
+		n, err := l.r.Read(one[:])
+		if n > 0 {
+			return 0, errDialogTooMuch
+		}
+		return 0, err
+	}
+	if int64(len(p)) > l.n {
+		p = p[:l.n]
+	}
+	n, err := l.r.Read(p)
+	l.n -= int64(n)
+	return n, err
 }
 
 // errDialogCanceled is a dialog that exited non-zero: you closed it.
@@ -271,7 +295,9 @@ var errDialogCanceled = errors.New("the dialog was canceled")
 // key line and a value line per secret, then two blank lines, after which
 // it's told QUIT (networkAgent.js's old style).
 func runOwnWindow(ctx context.Context, p plugin, args []string, input []byte) (map[string]string, error) {
-	cmd := exec.CommandContext(ctx, p.authDialog, args...)
+	dialogCtx, cancelDialog := context.WithCancel(ctx)
+	defer cancelDialog()
+	cmd := exec.CommandContext(dialogCtx, p.authDialog, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -288,24 +314,28 @@ func runOwnWindow(ctx context.Context, p plugin, args []string, input []byte) (m
 		// Its exit, below, says why.
 		fmt.Fprintf(os.Stderr, "tide-agent: couldn't write the connection to %s: %v\n", p.authDialog, err)
 	}
-	values, readErr := parseOwnWindow(io.LimitReader(stdout, maxDialogOutput), func() {
+	values, readErr := parseOwnWindow(&limitReader{r: stdout, n: maxDialogOutput}, func() {
 		if _, err := io.WriteString(stdin, "QUIT\n\n"); err != nil {
 			fmt.Fprintf(os.Stderr, "tide-agent: couldn't tell %s to quit: %v\n", p.authDialog, err)
 		}
 	})
 	stdin.Close()
-	if err := cmd.Wait(); err != nil {
+	if readErr != nil {
+		cancelDialog()
+	}
+	waitErr := cmd.Wait()
+	if readErr != nil {
+		return nil, fmt.Errorf("couldn't read %s's answer: %w", p.authDialog, readErr)
+	}
+	if waitErr != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if errors.As(waitErr, &exit) {
 			return nil, errDialogCanceled
 		}
-		return nil, fmt.Errorf("%s: %w", p.authDialog, err)
-	}
-	if readErr != nil {
-		return nil, fmt.Errorf("couldn't read %s's answer: %w", p.authDialog, readErr)
+		return nil, fmt.Errorf("%s: %w", p.authDialog, waitErr)
 	}
 	return values, nil
 }

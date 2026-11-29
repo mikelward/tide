@@ -85,7 +85,7 @@ func list(dirs []string, stdout, stderr io.Writer) int {
 				}
 				continue
 			}
-			if !info.Mode().IsRegular() || !pictureTypes[strings.ToLower(filepath.Ext(path))] || strings.ContainsAny(path, "\n\r") {
+			if !info.Mode().IsRegular() || !pictureTypes[strings.ToLower(filepath.Ext(path))] || strings.ContainsAny(path, "\n\r\t") {
 				continue
 			}
 			w, h := pictureSize(path)
