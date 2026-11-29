@@ -287,3 +287,19 @@ func TestParseOwnWindow(t *testing.T) {
 		})
 	}
 }
+
+// A folder's name is a name, not a pattern: NM_VPN_PLUGIN_DIR may hold
+// "[" or "*", as any path may.
+func TestFindPluginInAFolderNamedLikeAPattern(t *testing.T) {
+	for _, name := range []string{"vpn[1]", "vpn*", "vpn[x"} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "oc.name"), "[VPN Connection]\nservice=org.example.oc\n[GNOME]\nauth-dialog=/usr/libexec/oc-dialog\n", 0o644)
+		p, err := findPlugin([]string{dir}, "org.example.oc")
+		if err != nil || p.authDialog != "/usr/libexec/oc-dialog" {
+			t.Errorf("%s: %+v, %v", name, p, err)
+		}
+	}
+}

@@ -128,6 +128,22 @@ type fakeKeyring struct {
 	mu    sync.Mutex
 	items map[dbus.ObjectPath]keyItem
 	next  int
+	// When set, the keyring is locked: creating or deleting an item
+	// answers with this prompt instead, and changes nothing.
+	prompt dbus.ObjectPath
+	// How many times CreateItem was called.
+	creates int
+	// The session secrets travel under, and how many have opened; a
+	// keyring that restarts forgets its session.
+	session  dbus.ObjectPath
+	sessions int
+}
+
+var errNoSession = dbus.NewError("org.freedesktop.Secret.Error.NoSession", []any{"The session does not exist"})
+
+// known is whether session is the keyring's own, under k.mu.
+func (k *fakeKeyring) known(session dbus.ObjectPath) bool {
+	return session != "" && session == k.session
 }
 
 type keyItem struct {
@@ -141,7 +157,11 @@ func (s keyringService) OpenSession(alg string, in dbus.Variant) (dbus.Variant, 
 	if alg != "plain" {
 		return dbus.Variant{}, "", dbus.NewError("org.freedesktop.DBus.Error.NotSupported", nil)
 	}
-	return dbus.MakeVariant(""), "/org/freedesktop/secrets/session/1", nil
+	s.k.mu.Lock()
+	defer s.k.mu.Unlock()
+	s.k.sessions++
+	s.k.session = dbus.ObjectPath(fmt.Sprintf("/org/freedesktop/secrets/session/%d", s.k.sessions))
+	return dbus.MakeVariant(""), s.k.session, nil
 }
 
 func (s keyringService) SearchItems(attrs map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
@@ -163,6 +183,9 @@ func (s keyringService) SearchItems(attrs map[string]string) ([]dbus.ObjectPath,
 func (s keyringService) GetSecrets(items []dbus.ObjectPath, session dbus.ObjectPath) (map[dbus.ObjectPath]secretValue, *dbus.Error) {
 	s.k.mu.Lock()
 	defer s.k.mu.Unlock()
+	if !s.k.known(session) {
+		return nil, errNoSession
+	}
 	out := map[dbus.ObjectPath]secretValue{}
 	for _, p := range items {
 		if item, ok := s.k.items[p]; ok {
@@ -175,6 +198,16 @@ func (s keyringService) GetSecrets(items []dbus.ObjectPath, session dbus.ObjectP
 type keyringCollection struct{ k *fakeKeyring }
 
 func (c keyringCollection) CreateItem(props map[string]dbus.Variant, secret secretValue, replace bool) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
+	c.k.mu.Lock()
+	c.k.creates++
+	prompt, known := c.k.prompt, c.k.known(secret.Session)
+	c.k.mu.Unlock()
+	if !known {
+		return "/", "/", errNoSession
+	}
+	if prompt != "" {
+		return "/", prompt, nil
+	}
 	attrs, _ := props["org.freedesktop.Secret.Item.Attributes"].Value().(map[string]string)
 	return c.k.add(attrs, string(secret.Value)), "/", nil
 }
@@ -195,8 +228,11 @@ func (k *fakeKeyring) add(attrs map[string]string, value string) dbus.ObjectPath
 	k.conn.ExportMethodTable(map[string]any{
 		"Delete": func() (dbus.ObjectPath, *dbus.Error) {
 			k.mu.Lock()
+			defer k.mu.Unlock()
+			if k.prompt != "" {
+				return k.prompt, nil
+			}
 			delete(k.items, path)
-			k.mu.Unlock()
 			return "/", nil
 		},
 	}, path, "org.freedesktop.Secret.Item")

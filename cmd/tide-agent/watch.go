@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
@@ -98,8 +99,8 @@ func lockedState(active string) bool {
 	return false
 }
 
-// watchLock calls changed with whether the session is locked, then on each
-// change, from systemd's user manager.
+// watchLock calls changed with whether the session is locked, locked or
+// not, then on each change, from systemd's user manager.
 func watchLock(conn *dbus.Conn, sigs *signals, changed func(bool)) error {
 	// The units' changes count only from systemd itself: a peer can send
 	// any signal straight to this connection, and a forged "locked" would
@@ -115,21 +116,28 @@ func watchLock(conn *dbus.Conn, sigs *signals, changed func(bool)) error {
 			return fmt.Errorf("couldn't subscribe to systemd's unit changes: %w", err)
 		}
 	}
-	// Each unit's state, by its object path.
+	// Each unit's state, by its object path. Until the first states are
+	// in, a change only records its unit's state: the session is said to
+	// be locked or not once, from them all, and then on each change.
 	var mu sync.Mutex
 	states := map[dbus.ObjectPath]bool{}
-	last := false
-	report := func(path dbus.ObjectPath, active string) {
-		mu.Lock()
-		defer mu.Unlock()
-		states[path] = lockedState(active)
+	started, last := false, false
+	tell := func() {
 		l := false
 		for _, locked := range states {
 			l = l || locked
 		}
-		if l != last {
-			last = l
+		if l != last || !started {
+			started, last = true, l
 			changed(l)
+		}
+	}
+	report := func(path dbus.ObjectPath, active string) {
+		mu.Lock()
+		defer mu.Unlock()
+		states[path] = lockedState(active)
+		if started {
+			tell()
 		}
 	}
 	var paths []dbus.ObjectPath
@@ -168,13 +176,26 @@ func watchLock(conn *dbus.Conn, sigs *signals, changed func(bool)) error {
 			report(sig.Path, s)
 		}
 	})
+	// The states that can be read count; a unit that can't be read
+	// counts from its first change.
+	first := map[dbus.ObjectPath]string{}
+	var errs []error
 	for i, path := range paths {
 		v, err := conn.Object("org.freedesktop.systemd1", path).GetProperty("org.freedesktop.systemd1.Unit.ActiveState")
 		if err != nil {
-			return fmt.Errorf("couldn't read whether %s runs: %w", lockUnits[i], err)
+			errs = append(errs, fmt.Errorf("couldn't read whether %s runs: %w", lockUnits[i], err))
+			continue
 		}
-		s, _ := v.Value().(string)
-		report(path, s)
+		first[path], _ = v.Value().(string)
 	}
-	return nil
+	mu.Lock()
+	defer mu.Unlock()
+	for path, active := range first {
+		// A change heard while reading is newer than what was read.
+		if _, ok := states[path]; !ok {
+			states[path] = lockedState(active)
+		}
+	}
+	tell()
+	return errors.Join(errs...)
 }

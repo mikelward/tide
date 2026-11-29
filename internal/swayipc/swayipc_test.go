@@ -203,3 +203,41 @@ func TestSubscribeStopsAtEachsError(t *testing.T) {
 		t.Fatalf("got %v after %d", err, n)
 	}
 }
+
+// An event whose header came but whose payload didn't is cut short, not
+// tidewm closing the connection between events.
+func TestSubscribeSaysAnEventWasCutShort(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ipc.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		header := make([]byte, 14)
+		if _, err := io.ReadFull(conn, header); err != nil {
+			return
+		}
+		if _, err := io.ReadFull(conn, make([]byte, binary.NativeEndian.Uint32(header[6:]))); err != nil {
+			return
+		}
+		reply := `{"success":true}`
+		out := append([]byte("i3-ipc"), binary.NativeEndian.AppendUint32(nil, uint32(len(reply)))...)
+		out = binary.NativeEndian.AppendUint32(out, SubscribeType)
+		out = append(out, reply...)
+		// An event's header, saying 20 bytes follow, and then none.
+		out = append(out, "i3-ipc"...)
+		out = binary.NativeEndian.AppendUint32(out, 20)
+		out = binary.NativeEndian.AppendUint32(out, 0x80000015)
+		conn.Write(out)
+	}()
+	err = Subscribe(path, []string{"input"}, func([]byte) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "cut short") {
+		t.Fatalf("got %v, want the event cut short", err)
+	}
+}

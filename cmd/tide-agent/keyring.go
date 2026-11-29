@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
@@ -61,23 +62,37 @@ func (k *secretService) openSession() (dbus.ObjectPath, error) {
 }
 
 // withSession runs f with a session, opening a new one once if the keyring
-// has forgotten the old (it restarted).
+// has forgotten the old (it restarted). Any other error is f's own: running
+// it again would only ask the keyring the same thing twice.
 func (k *secretService) withSession(f func(dbus.ObjectPath) error) error {
 	session, err := k.openSession()
 	if err != nil {
 		return err
 	}
-	if err := f(session); err != nil {
-		k.mu.Lock()
-		k.session = ""
-		k.mu.Unlock()
-		session, err2 := k.openSession()
-		if err2 != nil {
-			return err
-		}
-		return f(session)
+	err = f(session)
+	if !forgotten(err) {
+		return err
 	}
-	return nil
+	k.mu.Lock()
+	if k.session == session {
+		k.session = ""
+	}
+	k.mu.Unlock()
+	session, err2 := k.openSession()
+	if err2 != nil {
+		return fmt.Errorf("%w, and %w", err, err2)
+	}
+	return f(session)
+}
+
+// forgotten is whether err is the keyring not knowing the session: the
+// Secret Service's NoSession, or no object at its path at all.
+func forgotten(err error) bool {
+	var e dbus.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return e.Name == "org.freedesktop.Secret.Error.NoSession" || e.Name == "org.freedesktop.DBus.Error.UnknownObject"
 }
 
 func (k *secretService) lookup(uuid, setting string) (map[string]string, error) {
@@ -146,14 +161,20 @@ func (k *secretService) remove(uuid string) error {
 	if err := k.conn.Object(secretsName, secretsPath).Call("org.freedesktop.Secret.Service.SearchItems", 0, map[string]string{"connection-uuid": uuid}).Store(&unlocked, &locked); err != nil {
 		return fmt.Errorf("couldn't search the keyring: %w", err)
 	}
+	// An entry the keyring would delete only once a prompt is answered is
+	// still there: it's left, as a locked one is.
+	left := len(locked)
 	for _, item := range unlocked {
 		var prompt dbus.ObjectPath
 		if err := k.conn.Object(secretsName, item).Call("org.freedesktop.Secret.Item.Delete", 0).Store(&prompt); err != nil {
 			return fmt.Errorf("couldn't delete a keyring entry: %w", err)
 		}
+		if prompt != "/" {
+			left++
+		}
 	}
-	if len(locked) > 0 {
-		return fmt.Errorf("left %d entries in the locked keyring", len(locked))
+	if left > 0 {
+		return fmt.Errorf("left %d entries in the locked keyring", left)
 	}
 	return nil
 }
