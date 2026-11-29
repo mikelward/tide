@@ -1953,6 +1953,25 @@ test("a floating window goes onto the next monitor at the same spot, keeping foc
     eq(last().arg, "address:0x101", "focus still goes on from it")
 end)
 
+test("a maximized or fullscreen floating window only changes monitor", function()
+    -- Hyprland refuses to resize or move a fullscreen or maximized window,
+    -- and carries its restore box across the monitor move itself.
+    for _, mode in ipairs({ 1, 2 }) do
+        local qs, layout = two_monitors()
+        hl.monitors[2].width, hl.monitors[2].height = 960, 557
+        float_on_a(qs, layout, { x = 0, y = 34 }, { x = 1920, y = 1046 })
+        hl.windows[1].fullscreen = mode
+        local n = #hl.dispatched
+        qs.move_side(1)
+        local d = float_moves(n)
+        eq(#d, 1, "only the monitor move, mode " .. mode)
+        eq(d[1].kind, "move", "a move")
+        eq(d[1].monitor, "B", "to B")
+        eq(d[1].follow, true, "keeping focus")
+        eq(d[1].window, "address:0x1ff", "the float")
+    end
+end)
+
 test("a floating window keeps its relative spot on a smaller monitor", function()
     local qs, layout = two_monitors()
     -- B is half A's size, below the same bar.
