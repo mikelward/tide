@@ -1540,5 +1540,43 @@ test("a dropped grant says what dropped it", function()
     eq(#S.logged, count, "no line when there was no grant to drop")
 end)
 
+test("minimize preserves waiting state when window.move synchronously focuses a waiting window", function()
+    local m = load()
+    local gone, waiting, last = window("kitty"), window("updater"), window("mail")
+    focused(gone, FFM)
+    fire("window.open", waiting)
+    placed(waiting, 0, 0, 1000, 500, SHOWN, -1)
+    placed(last, 0, 500, 1000, 500, SHOWN, 1)
+    S.windows = { gone, waiting, last }
+    hl.get_cursor_pos = function() return { x = 500, y = 200 } end
+    S.active = gone
+    minimized(gone, "1")
+    local orig = hl.dispatch
+    hl.dispatch = function(d)
+        orig(d)
+        if d.dsp == "move" then
+            -- Hyprland synchronously focuses another window as it moves gone.
+            S.handlers["window.active"](waiting, 13)
+        end
+    end
+    S.dispatched = {}
+    m.minimize(gone.address, "1")
+    hl.dispatch = orig
+    eq(is_focus(S.dispatched[2], last), true, "still focuses the previously used window, not the waiting window under pointer")
+end)
+
+test("a late grant_or_recent timer does not steal focus after user input even if expire() already dropped the grant", function()
+    local m = load()
+    local w = history(window("org.example.Chat"), 0)
+    S.windows = { w }
+    m.grant_or_recent("org.example.Chat")
+    now = now + 30
+    m.grant("kitty") -- expires org.example.Chat from state.grants
+    fire("input.keyboard.key", nil, nil, 1) -- user moved on
+    S.dispatched = {}
+    S.timers[1].fn()
+    eq(#S.dispatched, 0, "canceled by user input before late timer fired")
+end)
+
 io.write(string.format("focus_test.lua: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -523,6 +523,25 @@ start_test "watch-input parses as shell and is executable"
 assert_true sh -n "$_watch"
 assert_true test -x "$_watch"
 
+start_test "apply-input does not glob-expand Hyprland device names"
+_gdir=$(mktemp -d)
+: > "$_gdir/a"
+_gfake=$(mktemp -d)
+cat > "$_gfake/hyprctl" <<'EOF'
+#!/bin/sh
+if test "$1" = devices; then
+    printf '{"mice":[{"name":"[a-z]"}],"keyboards":[]}\n'
+    exit 0
+fi
+printf '%s\n' "$*" >> "$FAKE_LOG"
+echo ok
+EOF
+chmod +x "$_gfake/hyprctl"
+(cd "$_gdir" && PATH="$_gfake:$PATH" FAKE_LOG="$_gfake/log" XDG_CONFIG_HOME="$_gfake/cfg" sh "$_apply")
+assert_equal 0 "$?"
+assert_contains 'conf_input.mouse("[a-z]"' "$(cat "$_gfake/log")"
+rm -rf "$_gdir" "$_gfake"
+
 if command -v shellcheck >/dev/null 2>&1; then
     start_test "shellcheck passes"
     assert_true shellcheck -s sh "$_apply" "$_nextlayout" "$_watch"
