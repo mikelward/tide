@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,12 +50,19 @@ func truthy(s string) bool {
 func findPlugin(dirs []string, service string) (plugin, error) {
 	var skipped []string
 	for _, dir := range dirs {
-		names, err := filepath.Glob(filepath.Join(dir, "*.name"))
-		if err != nil {
-			return plugin{}, err
+		// Read, not globbed: the folder's name may hold "[" or "*".
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-		sort.Strings(names)
-		for _, name := range names {
+		if err != nil {
+			skipped = append(skipped, err.Error())
+		}
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), ".name") {
+				continue
+			}
+			name := filepath.Join(dir, e.Name())
 			p, match, err := readPlugin(name, service)
 			if err != nil {
 				skipped = append(skipped, err.Error())

@@ -32,6 +32,7 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -336,11 +337,17 @@ func findThumbnailers(stderr io.Writer) []thumbnailer {
 	}
 	var found []thumbnailer
 	for _, dir := range append([]string{home}, filepath.SplitList(dirs)...) {
-		files, err := filepath.Glob(filepath.Join(dir, "thumbnailers", "*.thumbnailer"))
-		if err != nil {
-			continue // only a malformed pattern, which this isn't
+		// Read, not globbed: the folder's name may hold "[" or "*".
+		folder := filepath.Join(dir, "thumbnailers")
+		entries, err := os.ReadDir(folder)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(stderr, "tide-pick: passing over the thumbnailers in %s: %v\n", folder, err)
 		}
-		for _, file := range files {
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), ".thumbnailer") {
+				continue
+			}
+			file := filepath.Join(folder, e.Name())
 			t, err := readThumbnailer(file)
 			if err != nil {
 				fmt.Fprintf(stderr, "tide-pick: passing over the thumbnailer %s: %v\n", file, err)

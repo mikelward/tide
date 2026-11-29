@@ -179,3 +179,32 @@ func TestPassesOverALinkToNothing(t *testing.T) {
 		}
 	}
 }
+
+// A link back up to a folder it's in, as `ln -s . all` makes, is a loop:
+// find -L, which this replaced, went round it once, not six times, and
+// each picture is listed once.
+func TestPassesOverALinkUpItsOwnFolders(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, filepath.Join(dir, "a.png"), 2, 1)
+	writePNG(t, filepath.Join(dir, "sub", "b.png"), 2, 1)
+	if err := os.Symlink(dir, filepath.Join(dir, "sub", "up")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".", filepath.Join(dir, "here")); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--list", dir}, &stdout, &stderr, nil)
+	if code != 0 {
+		t.Fatalf("got %d %q", code, stderr.String())
+	}
+	want := "2\t1\t" + filepath.Join(dir, "a.png") + "\n" + "2\t1\t" + filepath.Join(dir, "sub", "b.png") + "\n"
+	if stdout.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", stdout.String(), want)
+	}
+	for _, name := range []string{"here", filepath.Join("sub", "up")} {
+		if !strings.Contains(stderr.String(), filepath.Join(dir, name)) {
+			t.Errorf("stderr doesn't name %s: %q", name, stderr.String())
+		}
+	}
+}

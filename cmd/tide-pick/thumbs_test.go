@@ -224,3 +224,19 @@ func TestThumbnailerExecQuotingIsTheDesktopEntrySpecs(t *testing.T) {
 		t.Errorf("an unclosed quote was taken")
 	}
 }
+
+// A data folder's name is a name, not a pattern: it may hold "[" or "*",
+// as any path may.
+func TestFindsThumbnailersInAFolderNamedLikeAPattern(t *testing.T) {
+	for _, name := range []string{"data[1]", "data[x"} {
+		data := filepath.Join(t.TempDir(), name)
+		t.Setenv("XDG_DATA_HOME", data)
+		t.Setenv("XDG_DATA_DIRS", t.TempDir())
+		writeFile(t, filepath.Join(data, "thumbnailers", "svg.thumbnailer"),
+			[]byte("[Thumbnailer Entry]\nExec=/usr/bin/true %i %o\nMimeType=image/svg+xml;\n"))
+		var stderr bytes.Buffer
+		if found := findThumbnailers(&stderr); len(found) != 1 || stderr.Len() != 0 {
+			t.Errorf("%s: found %v, %q", name, found, stderr.String())
+		}
+	}
+}

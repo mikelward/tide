@@ -10,7 +10,8 @@ package main
 // folders deep at most: its width, its height and its path, separated by
 // tabs. A size it can't read from the file's header is 0 0. A DIR that isn't
 // there is passed over. So is a link to nothing, or a file that goes as it
-// lists, which it names on stderr. A DIR it can't read all of still lists
+// lists, or a link to a folder it's already in (a loop), which it names on
+// stderr. A DIR it can't read all of still lists
 // what it could, then exits 2 with why on stderr.
 
 import (
@@ -27,6 +28,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -46,8 +48,13 @@ func list(dirs []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tide-pick: %v\n", err)
 		status = 2
 	}
-	var walk func(dir string, depth int)
-	walk = func(dir string, depth int) {
+	// The folders walked into on the way down to the one being read: a link
+	// to one of them is a loop, which find -L went round only once.
+	var above []os.FileInfo
+	var walk func(dir string, info os.FileInfo, depth int)
+	walk = func(dir string, info os.FileInfo, depth int) {
+		above = append(above, info)
+		defer func() { above = above[:len(above)-1] }()
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			fail(err)
@@ -69,8 +76,12 @@ func list(dirs []string, stdout, stderr io.Writer) int {
 				continue
 			}
 			if info.IsDir() {
+				if slices.ContainsFunc(above, func(a os.FileInfo) bool { return os.SameFile(a, info) }) {
+					fmt.Fprintf(stderr, "tide-pick: passing over %s, a link to a folder it's in\n", path)
+					continue
+				}
 				if depth < listDepth {
-					walk(path, depth+1)
+					walk(path, info, depth+1)
 				}
 				continue
 			}
@@ -91,7 +102,7 @@ func list(dirs []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if info.IsDir() {
-			walk(dir, 1)
+			walk(dir, info, 1)
 		}
 	}
 	return status

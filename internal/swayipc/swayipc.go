@@ -118,6 +118,11 @@ func read(conn net.Conn) (uint32, []byte, error) {
 	kind := binary.NativeEndian.Uint32(header[len(magic)+4:])
 	payload := make([]byte, n)
 	if _, err := io.ReadFull(conn, payload); err != nil {
+		// None of a payload after its header is still cut short, not
+		// the clean close between messages that io.EOF means here.
+		if errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
 		return 0, nil, fmt.Errorf("the reply was cut short: %w", err)
 	}
 	return kind, payload, nil
