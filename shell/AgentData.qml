@@ -367,7 +367,13 @@ Singleton {
             onRead: data => console.warn(data)
         }
         onStarted: root.started = true
-        onExited: (code, status) => root.stopped(code)
+        onExited: (code, status) => {
+            if (!root.started && restart.running) {
+                return;
+            }
+            root.started = true;
+            root.stopped(code);
+        }
         // A command that can't start stops without `started` or `exited`
         // (shell/lib/launch.mjs).
         onRunningChanged: {

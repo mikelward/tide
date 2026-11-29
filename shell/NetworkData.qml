@@ -83,21 +83,30 @@ Singleton {
         // Quickshell 0.3 gives a run that never started (nmcli not on
         // PATH) no exit code, so that's told from this.
         property bool started: false
+        property bool streamDone: false
+
+        function maybeRestart() {
+            if (running || !started || !streamDone || !again) {
+                return;
+            }
+            again = false;
+            running = true;
+        }
 
         command: Vpn.LIST_COMMAND
         onStarted: started = true
         onRunningChanged: {
             if (running) {
                 started = false;
+                streamDone = false;
                 return;
             }
             if (!started) {
                 console.warn("tide: couldn't run env for nmcli connection show; no VPNs are shown");
-            } else if (again) {
+            } else {
                 // Here rather than on exit, which can come while it still
                 // counts as running, when starting it again would do nothing.
-                again = false;
-                running = true;
+                maybeRestart();
             }
         }
         running: true
@@ -110,9 +119,12 @@ Singleton {
                 root.vpns = result.vpns;
                 root.wired = result.wired;
                 root.vpnFailed = Vpn.settledFailure(root.vpnFailed, result.vpns);
+                list.streamDone = true;
+                list.maybeRestart();
             }
         }
         onExited: (code, status) => {
+            started = true;
             if (code === 127) {
                 // env's "not found", since the list runs through env.
                 console.warn("tide: no nmcli on PATH; is NetworkManager installed? No VPNs are shown");
@@ -147,6 +159,7 @@ Singleton {
             onRead: settle.restart()
         }
         onExited: (code, status) => {
+            started = true;
             console.warn(`tide: nmcli monitor exited ${code}; the VPN lock updates only every minute until it restarts`);
             restart.start();
         }

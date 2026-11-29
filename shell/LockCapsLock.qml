@@ -36,12 +36,26 @@ Scope {
         // Quickshell reports a command that can't start (no tide on PATH)
         // only by stopping without `started` (shell/lib/launch.mjs).
         property bool started: false
+        property bool streamDone: false
+        property bool answered: false
+        property string pendingOut: ""
         property int lastCode: -1
 
         function lookUp() {
             started = false;
+            streamDone = false;
+            answered = false;
+            pendingOut = "";
             lastCode = -1;
             running = true;
+        }
+
+        function finish() {
+            if (running || answered || (started && !streamDone)) {
+                return;
+            }
+            answered = true;
+            root.capsEvent({ type: "answer", text: started && lastCode === 0 ? pendingOut : null });
         }
 
         command: ["tide", "caps-lock"]
@@ -49,12 +63,18 @@ Scope {
 
         stdout: StdioCollector {
             id: readOut
+            onStreamFinished: {
+                read.pendingOut = text;
+                read.streamDone = true;
+                read.finish();
+            }
         }
         stderr: StdioCollector {
             id: readErr
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             read.lastCode = code;
             if (code !== 0) {
                 console.warn(`${root.name}: caps lock: tide caps-lock exited ${code}: ${readErr.text.trim()}; "Caps Lock is on" stays hidden`);
@@ -67,7 +87,7 @@ Scope {
             if (!started) {
                 console.warn(`${root.name}: caps lock: couldn't start tide caps-lock; "Caps Lock is on" stays hidden`);
             }
-            root.capsEvent({ type: "answer", text: started && lastCode === 0 ? readOut.text : null });
+            finish();
         }
     }
 }
