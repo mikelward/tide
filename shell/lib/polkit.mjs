@@ -96,6 +96,7 @@ export function runStep(run, event) {
         next.stopped = true;
         break;
     case "exited":
+        next.started = true;
         next.code = event.code;
         break;
     case "stdout":

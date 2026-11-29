@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "lib/appearance.mjs" as Appearance
+import "lib/polkit.mjs" as Polkit
 
 // The wallpaper the shell draws (SPEC.md §15): the first of
 // Appearance.wallpaperCandidates that can be read, for light or dark as it
@@ -198,15 +199,33 @@ Singleton {
         Process {
             id: writeRun
 
-            stderr: StdioCollector {
-                id: writeErr
-            }
-            onExited: (code, status) => {
-                if (code !== 0) {
-                    console.warn(`tide: couldn't write ${root.lookDir}/look.json, so the greeter may show another look: ${writeErr.text.trim()}`);
+            property var state: Polkit.runStart()
+
+            function step(event) {
+                state = Polkit.runStep(state, event);
+                if (!state.finished) {
+                    return;
+                }
+                if (!state.started || state.code !== 0) {
+                    const why = state.started ? (state.err ?? "").trim() : "couldn't start command";
+                    console.warn(`tide: couldn't write ${root.lookDir}/look.json, so the greeter may show another look: ${why}`);
                 }
                 root.lookStep("done");
                 destroy();
+            }
+
+            stdout: StdioCollector {
+                onStreamFinished: writeRun.step({ type: "stdout", text: text })
+            }
+            stderr: StdioCollector {
+                onStreamFinished: writeRun.step({ type: "stderr", text: text })
+            }
+            onStarted: step({ type: "started" })
+            onExited: (code, status) => step({ type: "exited", code: code })
+            onRunningChanged: {
+                if (!running) {
+                    step({ type: "stopped" });
+                }
             }
         }
     }
@@ -220,16 +239,31 @@ Singleton {
             property var settings: ({})
             property var light: []
             property var dark: []
+            property var state: Polkit.runStart()
+
+            function step(event) {
+                state = Polkit.runStep(state, event);
+                if (!state.finished) {
+                    return;
+                }
+                const code = state.started ? state.code : 1;
+                const err = state.started ? (state.err ?? "") : "couldn't start command";
+                root.lookCopied(lookRun, code, state.out ?? "", err);
+                destroy();
+            }
 
             stdout: StdioCollector {
-                id: lookOut
+                onStreamFinished: lookRun.step({ type: "stdout", text: text })
             }
             stderr: StdioCollector {
-                id: lookErr
+                onStreamFinished: lookRun.step({ type: "stderr", text: text })
             }
-            onExited: (code, status) => {
-                root.lookCopied(lookRun, code, lookOut.text, lookErr.text);
-                destroy();
+            onStarted: step({ type: "started" })
+            onExited: (code, status) => step({ type: "exited", code: code })
+            onRunningChanged: {
+                if (!running) {
+                    step({ type: "stopped" });
+                }
             }
         }
     }
@@ -248,13 +282,29 @@ Singleton {
             id: run
 
             property int generation: 0
+            property var state: Polkit.runStart()
+
+            function step(event) {
+                state = Polkit.runStep(state, event);
+                if (!state.finished) {
+                    return;
+                }
+                root.found(run, state.started ? state.code : 1, state.out ?? "");
+                destroy();
+            }
 
             stdout: StdioCollector {
-                id: out
+                onStreamFinished: run.step({ type: "stdout", text: text })
             }
-            onExited: (code, status) => {
-                root.found(run, code, out.text);
-                destroy();
+            stderr: StdioCollector {
+                onStreamFinished: run.step({ type: "stderr", text: text })
+            }
+            onStarted: step({ type: "started" })
+            onExited: (code, status) => step({ type: "exited", code: code })
+            onRunningChanged: {
+                if (!running) {
+                    step({ type: "stopped" });
+                }
             }
         }
     }

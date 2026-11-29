@@ -239,6 +239,7 @@ ShellRoot {
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             if (code !== 0) {
                 console.warn(`tide-greeter: getent passwd exited ${code}`);
             }
@@ -288,6 +289,7 @@ ShellRoot {
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             if (code !== 0) {
                 console.warn(`tide-greeter: reading the sessions exited ${code}`);
             }
@@ -384,6 +386,7 @@ ShellRoot {
 
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             if (code !== 0) {
                 console.warn(`tide-greeter: ${displays.command[0]}, turning the displays on or off, exited ${code}`);
             }

@@ -69,6 +69,9 @@ Singleton {
             return;
         }
         config.started = false;
+        config.out = "";
+        config.errors = "";
+        config.code = 0;
         config.running = true;
     }
 
@@ -186,12 +189,9 @@ Singleton {
         stderr: StdioCollector {
             onStreamFinished: config.errors = text
         }
-        onStarted: {
-            config.started = true;
-            config.out = "";
-            config.code = 0;
-        }
+        onStarted: config.started = true
         onExited: (code, status) => {
+            config.started = true;
             config.code = code;
             if (code !== 0) {
                 console.warn(`tide: ${config.command.join(" ")} exited ${code}: ${config.errors.trim()}`);

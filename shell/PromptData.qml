@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import "lib/launch.mjs" as Run
 import "lib/report.mjs" as Report
 import "lib/tidewm.mjs" as Tw
 import "lib/workspacenames.mjs" as Names
@@ -218,11 +219,31 @@ Singleton {
         id: replier
 
         Process {
-            onExited: (code, status) => {
-                if (code !== 0) {
-                    console.warn(`tide: couldn't tell tide launch the name prompt's answer (exit ${code}): it had stopped waiting`);
+            id: replyRun
+
+            property var tracker: null
+
+            function step(event) {
+                if (tracker && tracker.on(event)) {
+                    destroy();
                 }
-                destroy();
+            }
+
+            Component.onCompleted: tracker = Run.track(command, (ok, errors) => {
+                if (!ok) {
+                    console.warn(`tide: couldn't tell tide launch the name prompt's answer: ${errors.trim() || "it had stopped waiting"}`);
+                }
+            }, { warn: () => {}, log: () => {} })
+
+            stderr: StdioCollector {
+                onStreamFinished: replyRun.step({ type: "stderr", text: text })
+            }
+            onStarted: step({ type: "started" })
+            onExited: (code, status) => step({ type: "exited", code: code })
+            onRunningChanged: {
+                if (!running) {
+                    step({ type: "stopped" });
+                }
             }
         }
     }
@@ -236,27 +257,45 @@ Singleton {
             id: run
 
             property string address: ""
+            property var tracker: null
+
+            function step(event) {
+                if (tracker && tracker.on(event)) {
+                    destroy();
+                }
+            }
 
             command: ["hyprctl", "clients", "-j"]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    let clients = [];
+            Component.onCompleted: tracker = Run.track(command, (ok, errors, output) => {
+                let clients = [];
+                if (ok) {
                     try {
-                        clients = JSON.parse(text);
+                        clients = JSON.parse(output);
                     } catch (e) {
                         console.warn(`tide: couldn't read hyprctl clients, so a new window may not ask for a workspace: ${e.message}`);
                     }
-                    const answered = Names.windowAnswered(root.windows, run.address);
-                    root.windows = answered.state;
-                    // Closed while Hyprland answered: nothing to ask about.
-                    root.judge(run.address, answered.live ? Names.clientAt(clients, run.address) : null);
                 }
+                const answered = Names.windowAnswered(root.windows, run.address);
+                root.windows = answered.state;
+                // Closed while Hyprland answered: nothing to ask about.
+                root.judge(run.address, ok && answered.live ? Names.clientAt(clients, run.address) : null);
+            }, {
+                warn: m => console.warn(`${m}, so a new window may not ask for a workspace`),
+                log: m => console.log(m),
+            }, true)
+
+            stdout: StdioCollector {
+                onStreamFinished: run.step({ type: "stdout", text: text })
             }
-            onExited: (code, status) => {
-                if (code !== 0) {
-                    console.warn(`tide: hyprctl clients exited ${code}, so a new window may not ask for a workspace`);
+            stderr: StdioCollector {
+                onStreamFinished: run.step({ type: "stderr", text: text })
+            }
+            onStarted: step({ type: "started" })
+            onExited: (code, status) => step({ type: "exited", code: code })
+            onRunningChanged: {
+                if (!running) {
+                    step({ type: "stopped" });
                 }
-                destroy();
             }
         }
     }

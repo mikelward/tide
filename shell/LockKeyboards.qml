@@ -63,14 +63,36 @@ Scope {
         // Quickshell reports a command that can't start (no tide on PATH)
         // only by stopping without `started` (shell/lib/launch.mjs).
         property bool started: false
+        property bool streamDone: false
+        property bool answered: false
+        property string pendingOut: ""
         property int lastCode: -1
         // The last list logged, so only a change is.
         property var lastNames: null
 
         function lookUp() {
             started = false;
+            streamDone = false;
+            answered = false;
+            pendingOut = "";
             lastCode = -1;
             running = true;
+        }
+
+        function finish() {
+            if (running || answered || (started && !streamDone)) {
+                return;
+            }
+            answered = true;
+            const answer = started && lastCode === 0 ? pendingOut : null;
+            // Each change in the journal, by name, so a wake or a KVM
+            // switch can be followed: what came, and when.
+            const line = Lock.keyboardsLog(names.lastNames, answer);
+            if (line !== null) {
+                console.log(`${root.name}: ${line}`);
+                names.lastNames = answer;
+            }
+            root.keyboardsEvent({ type: "answer", names: answer });
         }
 
         command: ["tide", "keyboards"]
@@ -78,12 +100,23 @@ Scope {
 
         stdout: StdioCollector {
             id: namesOut
+            onStreamFinished: {
+                names.pendingOut = text;
+                names.streamDone = true;
+                names.finish();
+            }
         }
         stderr: StdioCollector {
             id: namesErr
+            onStreamFinished: {
+                if (names.lastCode > 0 && text.trim() !== "") {
+                    console.warn(`${root.name}: keyboards: tide keyboards: ${text.trim()}`);
+                }
+            }
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             names.lastCode = code;
             if (code !== 0) {
                 console.warn(`${root.name}: keyboards: tide keyboards exited ${code}: ${namesErr.text.trim()}; the password field shows its focus whether or not there's a keyboard`);
@@ -96,15 +129,7 @@ Scope {
             if (!started) {
                 console.warn(`${root.name}: keyboards: couldn't start tide keyboards; the password field shows its focus whether or not there's a keyboard`);
             }
-            const answer = started && lastCode === 0 ? namesOut.text : null;
-            // Each change in the journal, by name, so a wake or a KVM
-            // switch can be followed: what came, and when.
-            const line = Lock.keyboardsLog(names.lastNames, answer);
-            if (line !== null) {
-                console.log(`${root.name}: ${line}`);
-                names.lastNames = answer;
-            }
-            root.keyboardsEvent({ type: "answer", names: answer });
+            finish();
         }
     }
 
@@ -126,6 +151,7 @@ Scope {
         }
         onStarted: started = true
         onExited: (code, status) => {
+            started = true;
             console.warn(`${root.name}: keyboards: udevadm monitor exited ${code}; the password field shows its focus whether or not there's a keyboard`);
         }
         onRunningChanged: {

@@ -122,6 +122,8 @@ test("a run stopping before it reports starting still waits for its code", () =>
     const steps = play([{ type: "exited", code: 0 }, { type: "stopped" }, { type: "stderr", text: "" }, { type: "stdout", text: "" }]);
     assert.equal(finishedAt(steps), 3);
     assert.equal(steps[3].code, 0);
+    assert.equal(steps[3].started, true);
+    assert.equal(notifyOutcome(steps[3].started, steps[3].code, "default\n"), "open");
 });
 
 test("an unknown event is a bug", () => {
