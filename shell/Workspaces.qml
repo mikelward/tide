@@ -46,18 +46,31 @@ Row {
 
             required property var modelData
             readonly property bool empty: modelData.state === "empty"
-            readonly property color ink: modelData.urgent ? Theme.urgent
-                : modelData.state === "current" ? Theme.accentFg
+            readonly property bool currentUrgent: modelData.state === "current" && modelData.urgent
+            readonly property color ink: modelData.state === "current" ? Theme.accentFg
+                : modelData.urgent ? Theme.urgent
                 : empty ? Theme.fgFaint : Theme.fg
 
             height: Theme.chipHeight
             width: Math.max(empty ? 24 : 28, content.implicitWidth + (empty ? 8 : 14))
             radius: Theme.chipRadius
-            color: modelData.urgent ? Theme.urgentBg
+            color: currentUrgent ? Theme.bg
+                : modelData.urgent ? Theme.urgentBg
                 : modelData.state === "current" ? Theme.accentBg
                 : empty ? "transparent" : Theme.surface
-            border.width: modelData.urgent || modelData.state === "elsewhere" ? 1.5 : 0
+            border.width: currentUrgent ? 2
+                : (modelData.urgent || modelData.state === "elsewhere" ? 1.5 : 0)
             border.color: modelData.urgent ? Theme.urgentRing : Theme.accent
+
+            // Inner active fill separated from the outer urgent ring so an
+            // active urgent workspace stays distinct from an inactive one.
+            Rectangle {
+                visible: chip.currentUrgent
+                anchors.fill: parent
+                anchors.margins: 3
+                radius: Math.max(0, Theme.chipRadius - 3)
+                color: Theme.accentBg
+            }
 
             // First, so its hover goes over the chip's fill and under its
             // name and icons, whose own targets are over it.
