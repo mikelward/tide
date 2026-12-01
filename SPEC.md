@@ -3124,7 +3124,7 @@ See [`bar.png`](docs/mocks/bar.png).
 | occupied | surface fill |
 | shown on another monitor only | accent outline, which a workspace spanning every monitor never needs (§6.5) |
 | empty (only a standing one stays on the bar empty, made or not) | no fill, its name faint |
-| urgent | amber fill and ring, a dot, and the icon of each window that wants attention, ringed |
+| urgent | normal chip with the icon of each window that wants attention in a 2 px amber ring (an empty workspace lifts to the occupied fill; without icons, an inline 6 px amber dot) |
 
 - **Each shows its name**, cut with an ellipsis past 16 characters.
 - **App icons only for attention.** A chip shows no icon for an ordinary
@@ -5703,9 +5703,10 @@ to be focused.
   - If the app then activates one window (`urgent>>ADDRESS`), that window's
     own mark replaces the app-wide one.
 - **What you see.**
-  - The workspace turns amber with a dot, and shows the marked window's
-    icon, ringed (§7.2). Only marked windows have icons on the bar; a
-    click on one focuses that window.
+  - The workspace keeps its normal chip (lifting an empty one to the
+    occupied fill) and shows each marked window's icon in a 2 px amber
+    ring (§7.2). Only marked windows have icons on the bar; a click on one
+    focuses that window.
   - The state clears when a marked window is focused, or when its
     notification is dismissed. Invoking one of its actions or replying
     counts, even when a resident notification stays, and so does its app
