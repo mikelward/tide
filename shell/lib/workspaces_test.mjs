@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { noteOf } from "./mute.mjs";
 import {
-    MAX_ICONS, BAR_NAME, NO_MARKS, updateMarks, markedWindows, barWorkspaces, scrollTarget,
+    MAX_ICONS, BAR_NAME, NO_MARKS, updateMarks, markedWindows, barWorkspaces, chipStyle, iconStyle, scrollTarget,
     workspaceOrder, barName, workspaceEvent, homeIdAfter, homeRenamed, workspaceKey, madeOrder, hyprlandWorkspaces, resolvedEvent, NO_MODES, withMode, modeOf,
     normalizeAddress, markEvent, sameApp, visibleWorkspaces, activatedEvent, attentionOrder,
     withFocus, withoutWindow, focusRank, HOME_LAUNCH_SECONDS, NO_HOME_LAUNCHES, homeLaunched, homeLaunchWindow, windowPrompt,
@@ -926,3 +926,95 @@ test("on Hyprland 0.57 a workspace's mode is kept by its name, whatever the name
     assert.equal(modeOf(modes, "constructor"), undefined, "one not heard from");
     assert.equal(modeOf(NO_MODES, "docs"), undefined);
 });
+
+test("urgent workspaces keep their chip fill and ring each 16x16 marked icon in a 2 px amber border", () => {
+    const windows = [
+        win("a", 2, "chat", { urgent: true }),
+        win("b", 3, "mail", { urgent: true }),
+        win("c", 3, "term", { urgent: true }),
+        win("d", 4, "files", { urgent: true }),
+    ];
+    const bar = barWorkspaces({
+        monitor: "DP-1",
+        monitors: [{ name: "DP-1", workspace: 2 }, { name: "DP-2", workspace: 4 }],
+        workspaces: nine,
+        windows,
+    });
+    // Current + urgent: keeps accent fill and white ink, no chip border or corner dot.
+    const current = chipStyle(bar[1]);
+    assert.equal(current.fill, "accentBg");
+    assert.equal(current.ink, "accentFg");
+    assert.equal(current.borderWidth, 0);
+    assert.equal(current.moreInk, "accentFg");
+    assert.equal(current.fallbackDot, false);
+    // Occupied + urgent: keeps surface fill and normal ink, amber +n ink.
+    const occupied = chipStyle(bar[2]);
+    assert.equal(occupied.fill, "surface");
+    assert.equal(occupied.ink, "fg");
+    assert.equal(occupied.borderWidth, 0);
+    assert.equal(occupied.moreInk, "urgent");
+    assert.equal(occupied.fallbackDot, false);
+    // Elsewhere + urgent: keeps surface fill and 1.5 px accent outline.
+    const elsewhere = chipStyle(bar[3]);
+    assert.equal(elsewhere.fill, "surface");
+    assert.equal(elsewhere.borderWidth, 1.5);
+    assert.equal(elsewhere.borderColor, "accent");
+    // Marked icon keeps full 16x16 inner area inside 20x20 box with 2 px ring.
+    const ring = iconStyle(bar[1].icons[0]);
+    assert.deepEqual(ring, { size: 20, radius: 6, borderWidth: 2, margin: 2 });
+    assert.equal(ring.size - 2 * ring.margin, 16);
+    assert.deepEqual(iconStyle({ marked: false }), { size: 16, radius: 4, borderWidth: 0, margin: 0 });
+});
+
+test("an empty standing workspace with an urgent minimized window lifts to surface fill", () => {
+    const windows = [
+        win("a", -96, "chat", { workspaceName: "special:minimized:re", urgent: true }),
+    ];
+    const bar = barWorkspaces({
+        monitor: "DP-1",
+        monitors: [{ name: "DP-1", workspace: -1338 }],
+        workspaces: [{ id: -1338, name: "in" }],
+        windows,
+        standing: ["in", "re", "oc"],
+    });
+    // re has only a minimized urgent window: state is empty, but look lifts to surface.
+    assert.equal(bar[1].state, "empty");
+    assert.equal(bar[1].urgent, true);
+    const lifted = chipStyle(bar[1]);
+    assert.equal(lifted.empty, false);
+    assert.equal(lifted.fill, "surface");
+    assert.equal(lifted.ink, "fg");
+    assert.equal(lifted.minWidth, 28);
+    // oc is genuinely empty: transparent fill and faint ink.
+    const quiet = chipStyle(bar[2]);
+    assert.equal(quiet.empty, true);
+    assert.equal(quiet.fill, "transparent");
+    assert.equal(quiet.ink, "fgFaint");
+    assert.equal(quiet.minWidth, 24);
+});
+
+test("urgent icons leave extra right clearance for the maximized corner mark and fall back to a dot without icons", () => {
+    const windows = [
+        win("a", 3, "mpv", { fullscreen: 1, urgent: true }),
+        win("b", 4, "chat", { urgent: true }),
+    ];
+    const bar = barWorkspaces({ ...one, windows });
+    const bigUrgent = chipStyle(bar[2]);
+    const plainUrgent = chipStyle(bar[3]);
+    assert.equal(bigUrgent.leftPad, 7);
+    // The 5x5 corner mark sits at right 3..8 px; 11 px leaves 3 px clear air.
+    assert.ok(bigUrgent.rightPad >= 11, `rightPad ${bigUrgent.rightPad} clears the corner mark`);
+    assert.equal(bigUrgent.leftPad + bigUrgent.rightPad, bigUrgent.padWidth);
+    assert.equal(bigUrgent.contentOffset, (bigUrgent.leftPad - bigUrgent.rightPad) / 2);
+    assert.equal(plainUrgent.leftPad, 7);
+    assert.equal(plainUrgent.rightPad, 5);
+    // Symmetric right padding when +more text follows the icons.
+    const overflow = chipStyle({ state: "occupied", urgent: true, big: false, icons: [{ marked: true }], more: 2 });
+    assert.equal(overflow.rightPad, 7);
+    assert.equal(overflow.contentOffset, 0);
+    // Urgent without icons falls back to the inline amber dot.
+    const iconless = chipStyle({ state: "occupied", urgent: true, big: false, icons: [], more: 0 });
+    assert.equal(iconless.fallbackDot, true);
+    assert.equal(iconless.fill, "surface");
+});
+

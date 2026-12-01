@@ -45,32 +45,17 @@ Row {
             id: chip
 
             required property var modelData
-            readonly property bool empty: modelData.state === "empty"
-            readonly property bool currentUrgent: modelData.state === "current" && modelData.urgent
-            readonly property color ink: modelData.state === "current" ? Theme.accentFg
-                : modelData.urgent ? Theme.urgent
-                : empty ? Theme.fgFaint : Theme.fg
+            readonly property var look: Ws.chipStyle(modelData)
+            readonly property color ink: look.ink === "accentFg" ? Theme.accentFg
+                : look.ink === "fgFaint" ? Theme.fgFaint : Theme.fg
 
             height: Theme.chipHeight
-            width: Math.max(empty ? 24 : 28, content.implicitWidth + (empty ? 8 : 14))
+            width: Math.max(look.minWidth, content.implicitWidth + look.padWidth)
             radius: Theme.chipRadius
-            color: currentUrgent ? Theme.bg
-                : modelData.urgent ? Theme.urgentBg
-                : modelData.state === "current" ? Theme.accentBg
-                : empty ? "transparent" : Theme.surface
-            border.width: currentUrgent ? 2
-                : (modelData.urgent || modelData.state === "elsewhere" ? 1.5 : 0)
-            border.color: modelData.urgent ? Theme.urgentRing : Theme.accent
-
-            // Inner active fill separated from the outer urgent ring so an
-            // active urgent workspace stays distinct from an inactive one.
-            Rectangle {
-                visible: chip.currentUrgent
-                anchors.fill: parent
-                anchors.margins: 3
-                radius: Math.max(0, Theme.chipRadius - 3)
-                color: Theme.accentBg
-            }
+            color: look.fill === "accentBg" ? Theme.accentBg
+                : look.fill === "transparent" ? "transparent" : Theme.surface
+            border.width: look.borderWidth
+            border.color: Theme.accent
 
             // First, so its hover goes over the chip's fill and under its
             // name and icons, whose own targets are over it.
@@ -97,6 +82,7 @@ Row {
                 id: content
 
                 anchors.centerIn: parent
+                anchors.horizontalCenterOffset: chip.look.contentOffset
                 spacing: 5
 
                 Text {
@@ -117,18 +103,19 @@ Row {
                         id: icon
 
                         required property var modelData
+                        readonly property var box: Ws.iconStyle(modelData)
 
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        radius: 4
+                        width: box.size
+                        height: box.size
+                        radius: box.radius
                         color: "transparent"
-                        border.width: icon.modelData.marked ? 2 : 0
+                        border.width: box.borderWidth
                         border.color: Theme.urgentRing
 
                         IconImage {
                             anchors.fill: parent
-                            anchors.margins: icon.modelData.marked ? 2 : 0
+                            anchors.margins: icon.box.margin
                             source: Quickshell.iconPath(
                                 DesktopEntries.heuristicLookup(icon.modelData.app)?.icon ?? icon.modelData.app,
                                 "application-x-executable")
@@ -158,9 +145,19 @@ Row {
                     visible: chip.modelData.more > 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: `+${chip.modelData.more}`
-                    color: chip.ink
+                    color: chip.look.moreInk === "accentFg" ? Theme.accentFg : Theme.urgent
                     font.family: Theme.font
                     font.pixelSize: 11
+                }
+
+                // Inline dot fallback if a workspace is urgent without icons.
+                Rectangle {
+                    visible: chip.look.fallbackDot
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Theme.urgentRing
                 }
             }
 
@@ -174,18 +171,6 @@ Row {
                 height: 5
                 radius: 1
                 color: chip.ink
-            }
-
-            // The urgent dot.
-            Rectangle {
-                visible: chip.modelData.urgent
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.margins: 3
-                width: 6
-                height: 6
-                radius: 3
-                color: Theme.urgentRing
             }
         }
     }

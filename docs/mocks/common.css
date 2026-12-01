@@ -217,16 +217,10 @@ body.sheet {
 .ws.active { background: var(--accent-bg); color: var(--accent-fg); }
 .ws.active .appicon { box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
 .ws.visible { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.ws.urgent { background: var(--urgent-bg); color: var(--urgent); box-shadow: inset 0 0 0 1.5px var(--urgent-ring); }
+.ws.urgent { background: var(--surface); padding: 0 5px 0 7px; }
+.ws.active.urgent { background: var(--accent-bg); color: var(--accent-fg); }
+.ws.urgent .apps { gap: 5px; }
 .ws.urgent .appicon.flag { box-shadow: 0 0 0 2px var(--urgent-ring); }
-.ws.urgent::after {
-  content: '';
-  position: absolute;
-  top: 3px; right: 3px;
-  width: 6px; height: 6px;
-  border-radius: 50%;
-  background: var(--urgent-ring);
-}
 
 .layout-sym {
   font-family: var(--font-mono);

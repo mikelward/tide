@@ -590,6 +590,53 @@ export function barWorkspaces({ monitor, monitors, workspaces, windows, marks = 
     });
 }
 
+// Visual and layout metrics for one bar workspace chip (Workspaces.qml,
+// SPEC.md §7.2): urgent windows show a 2 px amber ring around each full
+// 16x16 app icon (20x20 outer), leaving the chip in its normal fill and text
+// (and lifting an empty urgent workspace to the occupied surface so its name
+// stays readable). When the 5x5 maximized/fullscreen corner mark (`big`,
+// 3..8 px from the right edge) sits beside ringed icons, extra right padding
+// keeps it clear of the ring.
+export function chipStyle(ws) {
+    const urgent = ws.urgent === true;
+    const hasIcons = Array.isArray(ws.icons) && ws.icons.length > 0;
+    const empty = ws.state === "empty" && !urgent;
+    const current = ws.state === "current";
+    const elsewhere = ws.state === "elsewhere";
+    const leftPad = empty ? 4 : 7;
+    const rightPad = empty ? 4
+        : hasIcons ? (ws.big ? 11 : (ws.more > 0 ? 7 : 5))
+        : 7;
+    return {
+        empty,
+        hasIcons,
+        fill: current ? "accentBg" : empty ? "transparent" : "surface",
+        ink: current ? "accentFg" : empty ? "fgFaint" : "fg",
+        borderWidth: elsewhere ? 1.5 : 0,
+        borderColor: "accent",
+        minWidth: empty ? 24 : 28,
+        padWidth: leftPad + rightPad,
+        leftPad,
+        rightPad,
+        contentOffset: (leftPad - rightPad) / 2,
+        moreInk: current ? "accentFg" : "urgent",
+        fallbackDot: urgent && !hasIcons,
+    };
+}
+
+// Outer box, corner radius, ring width and inner margin for one app icon on a
+// workspace chip: a marked window keeps its icon at full 16x16 inside its
+// 2 px amber ring (20x20 outer, radius 6).
+export function iconStyle(icon) {
+    const marked = icon.marked === true;
+    return {
+        size: marked ? 20 : 16,
+        radius: marked ? 6 : 4,
+        borderWidth: marked ? 2 : 0,
+        margin: marked ? 2 : 0,
+    };
+}
+
 // The name of the workspace `notches` of scrolling over the bar go to from
 // the one with ID `current`, in the bar's order (`list`, from
 // barWorkspaces or workspaceOrder): one step per notch, toward the next
