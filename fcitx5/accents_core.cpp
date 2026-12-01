@@ -582,11 +582,13 @@ Result Machine::idlePress(const KeyPress &key, const Context &ctx) {
     auto accents = lookup(*table_, key.text);
     if (accents.empty())
         return r;
-    // Typed at once, as on macOS; the key itself goes no further, so the app
-    // never repeats it.
+    // Typed at once, as on macOS, as a synthetic key press and release rather
+    // than commitString so clients expecting real key events (like browser
+    // terminals) receive it. The physical key itself goes no further, so the
+    // app never repeats it while held.
     r.consume = true;
     consumed_.insert(key.code);
-    r.actions.push_back(Action{Action::Commit, key.text, 0, {}, -1});
+    r.actions.push_back(act(Action::ForwardKey));
     Action timer = act(Action::StartTimer);
     timer.ms = settings_->holdMs;
     r.actions.push_back(timer);

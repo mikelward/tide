@@ -171,7 +171,8 @@ public:
             press.repeat = event.rawKey().states().test(KeyState::Repeat);
             r = state->machine.press(press, ctx);
         }
-        apply(ic, state, r);
+        const Key rawKey = event.rawKey();
+        apply(ic, state, r, &rawKey, event.time());
         if (r.consume)
             event.filterAndAccept();
     }
@@ -234,11 +235,26 @@ private:
     }
 
     void apply(InputContext *ic, TideAccentsState *state,
-               const ta::Result &r) {
+               const ta::Result &r, const Key *rawKey = nullptr,
+               int time = 0) {
         for (const auto &a : r.actions) {
             switch (a.kind) {
             case ta::Action::Commit:
                 ic->commitString(a.text);
+                break;
+            case ta::Action::ForwardKey:
+                // Synthetic press and release: apps expecting real key events
+                // (like browser terminals) receive the letter, while the
+                // physical key stays consumed so it never repeats during the
+                // hold. WaylandIM auto-releases on press, while XIM/GTK/Qt
+                // need the explicit release.
+                if (rawKey) {
+                    Key tap(rawKey->sym(),
+                            rawKey->states().unset(KeyState::Repeat),
+                            rawKey->code());
+                    ic->forwardKey(tap, false, time);
+                    ic->forwardKey(tap, true, time);
+                }
                 break;
             case ta::Action::StartTimer:
                 startTimer(ic, state, a.ms);
