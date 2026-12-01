@@ -103,11 +103,11 @@ ShellRoot {
     // lock needs no channel to the shell. No file (nothing has arrived yet)
     // is no count.
     property int unread: 0
-    // Only while the shell is the notification server, the same opt-in it
-    // reads from the session's environment (NotificationData.enabled).
-    // Otherwise the file is a leftover from trying it, which nothing can
-    // mark seen any more, so its count would never go away.
-    readonly property bool notifications: Quickshell.env("TIDE_NOTIFICATIONS") === "1"
+    // Shown while the shell is the notification server (NotificationData.enabled),
+    // which is the default with the Quickshell bar unless TIDE_NOTIFICATIONS=0 or
+    // TIDE_BAR=waybar leaves notifications to swaync.
+    readonly property bool notifications: Quickshell.env("TIDE_NOTIFICATIONS") !== "0"
+        && Quickshell.env("TIDE_BAR") !== "waybar"
     readonly property string historyDir: (Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`) + "/tide"
     // Set once the directory exists: Quickshell's FileView watches a file
     // and its parent only, so on a fresh profile, with no tide directory

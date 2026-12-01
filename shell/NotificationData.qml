@@ -152,12 +152,10 @@ Singleton {
             CloseRequested: NotificationCloseReason.CloseRequested
         })
 
-    // While M2's tide-shell runs swaync, the shell mustn't take
-    // org.freedesktop.Notifications from it: Quickshell claims the name
-    // whenever it's free, as it is for a moment each time the theme daemon
-    // restarts swaync. So the server is opt-in until M4 retires swaync
-    // (TODO.md).
-    readonly property bool enabled: Quickshell.env("TIDE_NOTIFICATIONS") === "1"
+    // The shell owns org.freedesktop.Notifications by default (SPEC.md §9),
+    // feeding popups, history, and workspace urgency marks. TIDE_NOTIFICATIONS=0
+    // leaves the name to swaync.
+    readonly property bool enabled: Quickshell.env("TIDE_NOTIFICATIONS") !== "0"
 
     // A popup's time starts when it shows, not when it's queued; one that
     // has gone loses its countdown.

@@ -443,7 +443,7 @@ it.
 |---|---|---|---|
 | Compositor | Hyprland; tidewm in its optional session (§3.6) | uwsm `wayland-wm@tide\x2dhyprland.service`, or `wayland-wm@tide\x2dtidewm.service` | — |
 | Bar (exactly one per monitor), launcher, OSD, wallpaper | tide (`qs -c tide`). *Today (M2):* `tide-shell` runs it where Quickshell 0.3 or newer can load it, else waybar, with swww or swaybg for the wallpaper (`TIDE_BAR`) | `tide.service` | waybar, swaybar, swww, swaybg, fuzzel and rofi aren't started; `doctor` counts top-layer bars |
-| Notifications (`org.freedesktop.Notifications`) | tide. *Today (M2):* swaync, unless `TIDE_NOTIFICATIONS=1` with the Quickshell bar | `tide.service`, before any app | dunst, mako and swaync: not installed; `doctor` flags any activatable one. *Today (M2):* `setup` masks swaync's unit, and `tide-shell` runs swaync itself |
+| Notifications (`org.freedesktop.Notifications`) | tide with the Quickshell bar; swaync with waybar or `TIDE_NOTIFICATIONS=0` | `tide.service`, before any app | dunst, mako and swaync: not installed; `doctor` flags any activatable one. *Today:* `setup` masks swaync's unit, and `tide-shell` exports `TIDE_NOTIFICATIONS=1` so `conf`'s theme daemon skips swaync |
 | Tray host (`org.kde.StatusNotifierWatcher`) | tide. *Today (M2):* waybar's tray, when waybar is the bar (`TIDE_BAR`) | `tide.service`, before any app | `nm-applet`, `blueman-applet`, `xembedsniproxy` not run |
 | Polkit agent | tide (`Quickshell.Services.Polkit`). *Today (M2):* the first agent `tide-shell` finds, hyprpolkitagent, polkit-gnome's or KDE's, unless `TIDE_POLKIT=1` | `tide.service` | polkit-gnome's and KDE's agents not run; the packaged `hyprpolkitagent.service` is skipped in tide's sessions by a drop-in |
 | Lock screen | `tide-lock`, a separate Quickshell process with the same QML (`WlSessionLock` + PAM service `tide-lock`) | hypridle's `lock_cmd`, on logind's `Lock` signal → `tide-lock.service` | hyprlock runs only as the lock's fallback (§10) |
@@ -474,12 +474,12 @@ owner in the unit's cgroup:
   the notification name, the shell also sends a critical notification:
   "tide's bar couldn't start", with the version and the fix. If it can't
   send it, it logs why.
-- **Notifications** (`TIDE_NOTIFICATIONS`). `conf`'s theme daemon runs
-  swaync, and waybar when that's the bar. tide doesn't need `conf`: with
-  no theme daemon, the shell logs so and starts swaync, and waybar when
-  that's the bar, itself, in their default style. With
-  `TIDE_NOTIFICATIONS=1` and the Quickshell bar, the shell is the
-  notification server, and no swaync starts.
+- **Notifications** (`TIDE_NOTIFICATIONS`). With the Quickshell bar, the
+  shell is the notification server by default (`tide-shell` exports
+  `TIDE_NOTIFICATIONS=1`, so `conf`'s theme daemon skips swaync, and no
+  swaync starts). With waybar or `TIDE_NOTIFICATIONS=0`, `conf`'s theme
+  daemon runs swaync (or `tide-shell` starts it itself when there is no
+  theme daemon).
 - **Light and dark.** With the Quickshell bar they still switch, as the
   Quickshell shell sets them (§15). With waybar's, they switch only where
   `conf`'s theme daemon runs.
@@ -4341,10 +4341,10 @@ compositors can't run here. It's tide for macOS's overview (tidemo SPEC.md
 
 See [`notifications.png`](docs/mocks/notifications.png).
 
-Until swaync retires, the shell is the notification server only with
-`TIDE_NOTIFICATIONS=1` and the Quickshell bar (§5.2). Without it, swaync
-shows notifications its own way, and of this section only the OSD (*Not a
-notification*) is the shell's.
+With the Quickshell bar, the shell is the notification server by default
+(§5.2). With `TIDE_NOTIFICATIONS=0` or waybar, swaync shows notifications
+its own way, and of this section only the OSD (*Not a notification*) is
+the shell's.
 
 ### Popups
 

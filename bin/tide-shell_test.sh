@@ -641,23 +641,24 @@ check "no theme daemon: it's said, once" \
 check "no theme daemon: swaync exiting ends the shell" contains "$(cat "$tmp/err")" "swaync exited"
 check "no theme daemon: and it's a failure, to be restarted" test "$status" -eq 1
 
-# With the Quickshell bar, only swaync is started; with TIDE_NOTIFICATIONS=1
-# the shell is the notification server, so not even that.
+# With the Quickshell bar, the shell is the notification server by default
+# (no swaync started); TIDE_NOTIFICATIONS=0 falls back to swaync.
 stop_on="fake ready"
 run FAKE_READY_SAYS=1 PATH="$fake:$swww:$qs:$swaync:$waybar:$PATH" TIDE_BAR=quickshell TIDE_THEME_DAEMON= HOME="$tmp/empty-home"
 stop_on=
 log=$(cat "$tmp/log")
-check "no theme daemon, Quickshell bar: swaync starts" test -n "$(grep -x swaync "$tmp/log")"
+check "no theme daemon, Quickshell bar: no swaync by default" test -z "$(grep -x swaync "$tmp/log")"
 check "no theme daemon, Quickshell bar: no waybar" test -z "$(grep -x waybar "$tmp/log")"
-check "no theme daemon, Quickshell bar: ready" contains "$log" "systemd-notify --ready"
+check "no theme daemon, Quickshell bar: the shell's server counts toward ready" \
+    contains "$log" "systemd-notify --ready"
+check "no theme daemon, Quickshell bar: it's said" \
+    contains "$(cat "$tmp/err")" "so the Quickshell shell is the notification server"
 stop_on="fake ready"
-run FAKE_READY_SAYS=1 PATH="$fake:$swww:$qs:$swaync:$PATH" TIDE_BAR=quickshell TIDE_NOTIFICATIONS=1 TIDE_THEME_DAEMON= HOME="$tmp/empty-home"
+run FAKE_READY_SAYS=1 PATH="$fake:$swww:$qs:$swaync:$waybar:$PATH" TIDE_BAR=quickshell TIDE_NOTIFICATIONS=0 TIDE_THEME_DAEMON= HOME="$tmp/empty-home"
 stop_on=
-check "no theme daemon, TIDE_NOTIFICATIONS=1: no swaync" test -z "$(grep -x swaync "$tmp/log")"
-check "no theme daemon, TIDE_NOTIFICATIONS=1: the shell's server counts toward ready" \
-    contains "$(cat "$tmp/log")" "systemd-notify --ready"
-check "no theme daemon, TIDE_NOTIFICATIONS=1: it's said" \
-    contains "$(cat "$tmp/err")" "so the Quickshell shell is the notification server (TIDE_NOTIFICATIONS=1)"
+log=$(cat "$tmp/log")
+check "no theme daemon, Quickshell bar, TIDE_NOTIFICATIONS=0: swaync starts" test -n "$(grep -x swaync "$tmp/log")"
+check "no theme daemon, Quickshell bar, TIDE_NOTIFICATIONS=0: ready" contains "$log" "systemd-notify --ready"
 
 # Without a theme daemon, swaync and waybar are needed; skipped where the
 # host has its own.
@@ -682,12 +683,12 @@ if ! command -v swaync >/dev/null 2>&1; then
     check "a theme daemon without swaync is reported" \
         contains "$(cat "$tmp/err")" "swaync, which the theme daemon ($tmp/theme-daemon) starts to serve notifications, isn't installed"
     check "a theme daemon without swaync starts nothing" test ! -s "$tmp/log"
-    # With TIDE_NOTIFICATIONS=1 the Quickshell shell serves notifications,
+    # With the Quickshell bar, the shell serves notifications by default,
     # theme daemon or not, so swaync isn't needed.
     stop_on="fake ready"
-    run FAKE_READY_SAYS=1 PATH="$fake:$swww:$qs:$PATH" TIDE_BAR=quickshell TIDE_NOTIFICATIONS=1
+    run FAKE_READY_SAYS=1 PATH="$fake:$swww:$qs:$PATH" TIDE_BAR=quickshell
     stop_on=
-    check "a theme daemon, TIDE_NOTIFICATIONS=1 and no swaync: the shell still starts" \
+    check "a theme daemon, Quickshell bar and no swaync: the shell still starts" \
         contains "$(cat "$tmp/log")" "systemd-notify --ready"
     check "and swaync isn't called missing" test -z "$(grep "isn't installed" "$tmp/err")"
 fi
