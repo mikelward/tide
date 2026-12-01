@@ -80,7 +80,9 @@ static void testTap() {
     Fixture f;
     Result r = f.m.press(e(), f.ctx);
     CHECK(r.consume);
-    CHECK((r.actions == std::vector<Action>{commit("e"), timer(300)}));
+    // Forwarded as a real key event (not commitString) so clients expecting
+    // key events, like browser terminals, receive the letter.
+    CHECK((r.actions == std::vector<Action>{plain(Action::ForwardKey), timer(300)}));
     // Repeats while held are swallowed: no second e.
     KeyPress rep = e();
     rep.repeat = true;
@@ -263,7 +265,8 @@ static void testOtherKey() {
     r = f.m.press(z(), f.ctx);
     CHECK(r.consume);
     CHECK((r.actions == std::vector<Action>{plain(Action::HideCandidates),
-                                            commit("z"), timer(300)}));
+                                            plain(Action::ForwardKey),
+                                            timer(300)}));
     // The same letter again, once released, types another.
     Fixture g;
     holdE(g);
@@ -271,7 +274,8 @@ static void testOtherKey() {
     r = g.m.press(e(), g.ctx);
     CHECK(r.consume);
     CHECK((r.actions == std::vector<Action>{plain(Action::HideCandidates),
-                                            commit("e"), timer(300)}));
+                                            plain(Action::ForwardKey),
+                                            timer(300)}));
 }
 
 static void testOtherKeyBeforeTimer() {
@@ -294,7 +298,7 @@ static void testShift() {
     CHECK(!r.consume);
     CHECK(r.actions.empty());
     r = f.m.press(E(), f.ctx);
-    CHECK((r.actions == std::vector<Action>{commit("E"), timer(300)}));
+    CHECK((r.actions == std::vector<Action>{plain(Action::ForwardKey), timer(300)}));
     r = f.m.press(key(KSHIFT, 0xffe2), f.ctx);
     CHECK(r.actions.empty());
     r = f.m.timerFired(f.ctx);
@@ -394,7 +398,7 @@ static void testHeldAfterClose() {
         CHECK(f.m.release(KE, f.ctx).consume);
         // Once released, a new press is a new letter.
         r = f.m.press(e(), f.ctx);
-        CHECK((r.actions == std::vector<Action>{commit("e"), timer(300)}));
+        CHECK((r.actions == std::vector<Action>{plain(Action::ForwardKey), timer(300)}));
     }
 }
 
@@ -418,7 +422,9 @@ static void testHeldUnderAnotherKey() {
     // Released, it's a letter again, ending z's hold.
     g.m.release(KE, g.ctx);
     r = g.m.press(e(), g.ctx);
-    CHECK((r.actions == std::vector<Action>{plain(Action::CancelTimer), commit("e"), timer(300)}));
+    CHECK((r.actions == std::vector<Action>{plain(Action::CancelTimer),
+                                            plain(Action::ForwardKey),
+                                            timer(300)}));
 }
 
 static void testReset() {
@@ -460,7 +466,7 @@ static void testAppReset() {
     CHECK(r.actions.empty());
     g.m.release(KE, g.ctx);
     r = g.m.press(e(), g.ctx);
-    CHECK((r.actions == std::vector<Action>{commit("e"), timer(300)}));
+    CHECK((r.actions == std::vector<Action>{plain(Action::ForwardKey), timer(300)}));
 }
 
 static void testNineAtMost() {

@@ -99,6 +99,7 @@ struct KeyPress {
 struct Action {
     enum Kind {
         Commit,          // commit text
+        ForwardKey,      // forward the pressed key as a press and release
         StartTimer,      // start the hold timer for ms
         CancelTimer,
         ShowCandidates,  // show candidates, highlight (-1: none)

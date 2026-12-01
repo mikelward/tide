@@ -4175,7 +4175,10 @@ plain long press.
 **The long press** (`tide-accents`):
 
 - **The letter comes at once.** A letter with accents is typed when it's
-  pressed. The key itself goes no further, so the app never repeats it,
+  pressed, as a synthetic key press and release rather than an IME text
+  commit so clients expecting real key events (such as browser terminals)
+  receive it, as Plasma Keyboard does (`plasma-keyboard!152`). The
+  physical key itself goes no further, so the app never repeats it,
   and its repeats are dropped while it's held. Other keys are left alone.
   So is any key with Ctrl, Alt or Super. Shift gives capitals.
 - **Held, its accents show.** Held for the hold time (300 ms), the
