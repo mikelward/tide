@@ -175,13 +175,11 @@ chooses which icons show and their order (`barIcons`). To use it, install
 Quickshell (above), run `make install` and `sudo make install-session`,
 then log in to tide again (or `systemctl --user restart tide`).
 The clocks need `tide-tz` on `PATH`, and the system monitor's temperature
-and process lists need `tide-sysmon`. Its notification popups are off
-while swaync runs;
-to try them, stop swaync, run
-`systemctl --user set-environment TIDE_NOTIFICATIONS=1` (or put it in
-uwsm's `env`), and restart the shell. The lock reads the same setting to
-show the notification count, so set it for the session, not just one
-process.
+and process lists need `tide-sysmon`. The shell serves notifications
+itself by default (feeding popups, history, and workspace urgency marks),
+and tells `conf`'s theme daemon not to start `swaync`. Set
+`TIDE_NOTIFICATIONS=0` in the user manager's environment and restart the
+shell to fall back to `swaync`.
 
 The shell can be the polkit agent too, which asks for your password when
 an app needs privileges: set `TIDE_POLKIT=1` the same way and restart

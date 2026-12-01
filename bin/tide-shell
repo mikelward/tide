@@ -333,12 +333,16 @@ if test -n "${TIDE_THEME_DAEMON:-}" && ! is_program "$theme_daemon"; then
     log "TIDE_THEME_DAEMON is '$theme_daemon', which isn't an executable file"
     exit $EX_CONFIG
 fi
-# Who serves notifications doesn't depend on the theme daemon: with
-# TIDE_NOTIFICATIONS=1 the Quickshell shell does, and swaync isn't needed.
-if test "${TIDE_NOTIFICATIONS:-}" = 1 && test "$bar" = quickshell; then
+# Who serves notifications doesn't depend on the theme daemon: with the
+# Quickshell bar, the Quickshell shell serves notifications by default
+# (TIDE_NOTIFICATIONS=0 falls back to swaync). Exporting TIDE_NOTIFICATIONS=1
+# tells conf's theme daemon not to start swaync beside it.
+if test "$bar" = quickshell && test "${TIDE_NOTIFICATIONS:-1}" != 0; then
     notifications_owner="the Quickshell shell"
+    export TIDE_NOTIFICATIONS=1
 else
     notifications_owner=swaync
+    export TIDE_NOTIFICATIONS=0
 fi
 if is_program "$theme_daemon"; then
     start_swaync=no
@@ -369,7 +373,7 @@ if test -z "$theme_daemon"; then
     case $start_swaync$start_waybar in
         yesyes) own="swaync and waybar start in their default style, with no light and dark" ;;
         yesno) own="swaync starts in its default style" ;;
-        *) own="the Quickshell shell is the notification server (TIDE_NOTIFICATIONS=1)" ;;
+        *) own="the Quickshell shell is the notification server" ;;
     esac
     log "no theme daemon at $default_theme_daemon (conf's), so $own"
 fi

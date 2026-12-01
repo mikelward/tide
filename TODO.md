@@ -2080,8 +2080,11 @@ Nothing has run in a live session. Still to do:
   monitor that isn't shared. On a live session, check that Chrome's
   consumer link reads as active, that a window share from Meet lets popups
   through, and that the pill's popover names it and Chrome.
-- Retire swaync: the shell owns the name, joins the ready check, and
-  `tide-shell` stops starting it; drop the opt-in.
+- ~~Retire swaync: the shell owns the name, joins the ready check, and
+  `tide-shell` stops starting it; drop the opt-in.~~ Done: with the
+  Quickshell bar, `tide-shell` exports `TIDE_NOTIFICATIONS=1` and serves
+  notifications itself by default (with `TIDE_NOTIFICATIONS=0` as an
+  opt-out back to swaync).
 
 ## OSD (M4)
 
