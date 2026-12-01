@@ -1511,4 +1511,16 @@ check "mirror: real git clones through the rule" test "$clone_status" -eq 0
 check "mirror: and its submodule too" test -e "$T/clone/sub/.git"
 teardown
 
+# When `root` works, privileged commands run through `root` (and `root env` for
+# DEBIAN_FRONTEND=noninteractive) instead of `sudo`; under --no-sudo, neither runs.
+setup; ARGS=(); run FAKE_ROOT_WORKS=yes
+check "root: prefers root over sudo when root works" has "$calls" "root make -C $T/src/tide install-session"
+check "root: passes DEBIAN_FRONTEND through root env" has "$calls" "root env DEBIAN_FRONTEND=noninteractive apt-get"
+check "root: does not call sudo when root works" lacks "$calls" "sudo "
+teardown
+setup; ARGS=(--no-sudo); run FAKE_ROOT_WORKS=yes
+check "root: --no-sudo calls neither root nor sudo" lacks "$calls" "root "
+check "root: --no-sudo leaves sudo uncalled too" lacks "$calls" "sudo "
+teardown
+
 finish
