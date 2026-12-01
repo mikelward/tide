@@ -719,7 +719,12 @@ for pair in hypridle=hypridle.service swaync=tide.service \
         problem "$n $daemon processes are running: only one should; stop the ones outside $want"
     elif test "$n" -eq 1; then
         unit=$(unit_of "$pids")
-        if test "$unit" != "$want"; then
+        if test "$daemon" = swaybg && test "$unit" = 'wayland-wm@tide\x2dtidewm.service'; then
+            # tidewm's or tidesway's: tidesway starts it for an output
+            # line's background, and an older tidesway always did. Restarting
+            # tide.service doesn't stop it, and a reload starts it again.
+            problem "swaybg (pid $pids) was started by the compositor: tide's shell draws the wallpaper, so remove any \`output ... bg\` or \`exec swaybg\` line from your tidewm config, and update tidesway, which started one regardless before"
+        elif test "$unit" != "$want"; then
             problem "$daemon (pid $pids) runs in ${unit:-no user unit}, not $want: stop it and \`systemctl --user restart $want\`"
         fi
     fi

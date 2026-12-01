@@ -1014,6 +1014,13 @@ check "swww-daemon and swaybg together are a problem, even in the unit" \
 run FAKE_PROCS="hypridle swaync waybar hyprpolkitagent swaybg" FAKE_PID_swaybg=200
 check "a swaybg outside the shell is a problem" \
     contains "$out" "swaybg (pid 200) runs in app-swww.scope, not tide.service"
+printf '%s\n' '0::/user.slice/user-1000.slice/user@1000.service/session.slice/wayland-wm@tide\x2dtidewm.service' > "$tmp/proc/200/cgroup"
+run FAKE_PROCS="hypridle swaync waybar hyprpolkitagent swaybg" FAKE_PID_swaybg=200
+check "the compositor's swaybg says where it comes from" \
+    contains "$out" "swaybg (pid 200) was started by the compositor: tide's shell draws the wallpaper, so remove any \`output ... bg\`"
+check "and doesn't send you to restart tide.service" \
+    test -z "$(grep 'swaybg.*restart tide.service' "$tmp/out")"
+echo "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-swww.scope" > "$tmp/proc/200/cgroup"
 
 run FAKE_PROCS="hypridle swaync waybar"
 check "no polkit agent is a problem" contains "$out" "no polkit agent is running"
