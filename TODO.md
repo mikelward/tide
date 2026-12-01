@@ -2939,3 +2939,15 @@ one planned.
       but the service runs `qs -p …/kde.qml`; `shell/PickerWindow.qml` and
       `shell/LauncherWindow.qml` say "conf's Super+V" and "conf's
       Super+A"; shell comments and tests say "hover text" for a tooltip.
+- [ ] **Session management (`xdg-session-management-v1`).** Implement
+      pre-map window restoration in `tidewm` and `tidesway` (see their
+      `TODO.md`s) and coordinate with `ReopenedData.qml` / `askForName` so
+      windows already restored by the compositor aren't moved a second time
+      or prompted for a workspace name (SPEC.md §6.5). Status (2026-12):
+      staging in `wayland-protocols` 1.48+; KWin 6.7.5+ implements it
+      natively; Hyprland has none; wlroots has no helper yet (MR 5321
+      open); Chromium speaks only the draft `xx_session_manager_v1` behind
+      `--enable-features=WaylandSessionManagement` (off by default); most
+      other apps (Firefox, kitty, GTK4/Qt) do not speak it yet, so
+      `ReopenedData.qml` title matching stays as the fallback.
+
