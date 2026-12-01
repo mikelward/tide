@@ -889,6 +889,9 @@ flowchart TD
   `tide doctor`'s checks are tidewm's. tidewm stays first in
   `XDG_CURRENT_DESKTOP`, so the portals and the shell are tidewm's too;
   `tidesway` there is how the shell can tell the two apart.
+  tidesway runs swaybg only for an `output ... bg` line, where sway runs
+  one always; it would run in the compositor's unit, beside the shell's
+  wallpaper, so `tide doctor` names one there and what starts it.
   `install/tide-setup` builds tidesway's latest `main`, as it builds
   tidewm's, unless given `--no-tidesway`: with meson, into
   `/opt/tidesway`, with only its `tidesway` command linked onto `PATH`,
