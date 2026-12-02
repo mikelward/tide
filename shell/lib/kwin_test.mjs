@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    DESKTOPS_COMMAND, WINDOWS_COMMAND, ATTENTION_COMMAND, infoCommand, activateCommand, goCommand, createCommand, desktopNamed, moveScript, moveCommand, moveShown, jsonLines, parseDesktops, parseWindows,
+    DESKTOPS_COMMAND, WINDOWS_COMMAND, ATTENTION_COMMAND, infoCommand, activateCommand, goCommand, createCommand, renameCommand, desktopNamed, moveScript, moveCommand, moveShown, jsonLines, parseDesktops, parseWindows,
     parseInfo, parseAttention, launcherWindows, launcherWorkspaces,
 } from "./kwin.mjs";
 
@@ -35,6 +35,8 @@ test("the commands are KWin's own D-Bus, through busctl", () => {
 test("a new desktop goes after the last, whatever its name starts with", () => {
     assert.deepEqual(createCommand(2, "-x"), ["busctl", "--user", "--", "call", "org.kde.KWin", "/VirtualDesktopManager",
         "org.kde.KWin.VirtualDesktopManager", "createDesktop", "us", "2", "-x"]);
+    assert.deepEqual(renameCommand(D2, "-x"), ["busctl", "--user", "--", "call", "org.kde.KWin", "/VirtualDesktopManager",
+        "org.kde.KWin.VirtualDesktopManager", "setDesktopName", "ss", D2, "-x"]);
 });
 
 // A KWin workspace with desktops in, re and the window `active`, enough

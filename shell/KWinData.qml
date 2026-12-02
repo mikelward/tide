@@ -22,6 +22,9 @@ Singleton {
     // KWin's desktops, [{id, name}], in its order, as last read: the name
     // prompt's workspaces (KWinPromptData).
     property var desktopList: []
+    property string currentId: ""
+    readonly property string currentName: root.desktopList.find(d => d.id === root.currentId)?.name ?? ""
+    signal desktopsReady()
 
     // The read in flight: its desktops and windows as they come in.
     property int generation: 0
@@ -51,6 +54,14 @@ Singleton {
     // Goes to the desktop with ID `id`.
     function goTo(id) {
         Launcher.run(KWin.goCommand(id));
+    }
+
+    // Renames the desktop with ID `id` to `name`.
+    function renameDesktop(id, name) {
+        if (!id || !name) {
+            return;
+        }
+        Launcher.run(KWin.renameCommand(id, name));
     }
 
     // Goes to the desktop named `name`, making it after the last if
@@ -121,6 +132,8 @@ Singleton {
                 }
                 root.desktops = root.parsed("desktops", () => KWin.parseDesktops(text)) ?? { desktops: [], current: null };
                 root.desktopList = root.desktops.desktops;
+                root.currentId = root.desktops.current ?? "";
+                root.desktopsReady();
                 root.readInfo();
             }
         }

@@ -7,6 +7,8 @@ import Quickshell.I3
 import Quickshell.Io
 import "lib/compositor.mjs" as Comp
 import "lib/dispatch.mjs" as Dispatch
+import "lib/minimized.mjs" as Min
+import "lib/span.mjs" as Span
 import "lib/tidewm.mjs" as Tw
 import "lib/why.mjs" as Why
 import "lib/workspaces.mjs" as Ws
@@ -59,6 +61,10 @@ Singleton {
 
     // The current workspace's name on tidewm, which every monitor shows.
     readonly property string tidewmCurrentName: root.tidewm ? (root.tidewmListed.find(w => w?.focused === true)?.name ?? "") : ""
+    // The current workspace's base name on the focused monitor, or "".
+    readonly property string currentWorkspaceName: root.tidewm
+        ? root.tidewmCurrentName
+        : Span.workspaceOf(Hyprland.focusedMonitor?.activeWorkspace?.name ?? "")
 
     // The windows the bar draws, [{address, workspace, workspaceName, app,
     // urgent, fullscreen}] (workspaces.mjs's barWorkspaces), apart from
@@ -240,6 +246,38 @@ Singleton {
             return;
         }
         I3.dispatch(command);
+    }
+
+    // Renames every monitor part of workspace `from` to `to`, and on Hyprland
+    // moves any windows minimized from `from` to `to`'s minimize workspace.
+    function renameNamedWorkspace(from, to) {
+        if (!from || !to || from === to) {
+            return;
+        }
+        root.said(`rename workspace ${from} to ${to}`, "workspace rename");
+        if (root.tidewm) {
+            const live = root.workspaces.find(w => String(w.name ?? "").toLowerCase() === from.toLowerCase());
+            if (live) {
+                root.renameWorkspace(live.id, live.name, to);
+            }
+            return;
+        }
+        for (const w of root.workspaces) {
+            const next = Span.renamedPart(w.name, from, to);
+            if (next !== null && next !== w.name) {
+                root.renameWorkspace(w.id, w.name, next);
+            }
+        }
+        for (const win of root.windows) {
+            const minFrom = Min.minimizedFrom(win.workspaceName);
+            if (minFrom === null) {
+                continue;
+            }
+            const next = Span.renamedPart(minFrom, from, to);
+            if (next !== null && next !== minFrom) {
+                Hyprland.dispatch(Dispatch.moveMinimizedWindow(win.address, next, Hyprland.usingLua));
+            }
+        }
     }
 
     Connections {

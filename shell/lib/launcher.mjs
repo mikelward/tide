@@ -265,6 +265,7 @@ export function quickActions(state = {}) {
             quick("screenshot-window", "Screenshot window", "The window you were in", "camera-photo-symbolic", ["capture", "print"]),
             quick("screenshot-screen", "Screenshot screen", "The monitor you were on", "camera-photo-symbolic", ["capture", "print"]),
             quick("screenshot-region", "Screenshot region", "Drag to select", "camera-photo-symbolic", ["capture", "print", "area"]),
+            quick("rename-workspace", "Rename workspace", state.workspace ? `Currently ${state.workspace}` : "Current workspace", "document-edit-symbolic", ["workspace", "name", "title"]),
             ...SESSION.map(a => quick(a.id, a.label, "Session", a.icon, SESSION_KEYWORDS[a.id])),
             reportBug(""),
         ].map((q, rank) => Object.assign({}, q, { rank }));
@@ -275,6 +276,7 @@ export function quickActions(state = {}) {
         quick("screenshot-window", "Screenshot window", "The window you were in", "camera-photo-symbolic", ["capture", "print"], "Alt+Print"),
         quick("screenshot-screen", "Screenshot screen", "The monitor you were on", "camera-photo-symbolic", ["capture", "print"], "Print"),
         quick("screenshot-region", "Screenshot region", "Drag to select", "camera-photo-symbolic", ["capture", "print", "area"], "Shift+Print"),
+        quick("rename-workspace", "Rename workspace", state.workspace ? `Currently ${state.workspace}` : "Current workspace", "document-edit-symbolic", ["workspace", "name", "title"]),
         quick("lock", session.lock.label, "Session", session.lock.icon, SESSION_KEYWORDS.lock, "Super+L"),
         ...["logout", "suspend", "reboot", "poweroff"].map(id => quick(id, session[id].label, "Session", session[id].icon, SESSION_KEYWORDS[id])),
         Object.assign(quick("settings", "Tide Settings", "Sound, network, mouse, keyboard and more", "preferences-system-symbolic", ["settings", "preferences", "control panel"]), { settings: true }),
@@ -399,6 +401,7 @@ export function quickCommand(id, context = {}) {
     case "report-bug":
         // Says what it did, or what failed, in a notification (SPEC.md §5.4).
         return { run: ["tide", "report-bug"], afterClose: false };
+    case "rename-workspace":
     case "dnd":
     case "dark-style":
     case "keep-awake":

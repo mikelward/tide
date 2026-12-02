@@ -390,6 +390,9 @@ PanelWindow {
         function removeWorkspaceItem(key: string, item: string): string {
             return WorkspacesData.removeItem(key, undefined, item);
         }
+        function renameStandingWorkspace(oldName: string, newName: string): string {
+            return WorkspacesData.renameStanding(undefined, oldName, newName);
+        }
         // One workspace's own settings, as the Workspaces page sets them:
         // `qs -c tide ipc call settings setWorkspaceAskForName re true`,
         // and `... addPinnedApp in gmail` or `... removePinnedApp in
@@ -4257,13 +4260,17 @@ PanelWindow {
                         id: workspacesPage
 
                         property string refused: ""
+                        property int editingStanding: -1
 
                         function changed(error) {
                             refused = error;
                             root.report(error);
                         }
 
-                        onVisibleChanged: refused = ""
+                        onVisibleChanged: {
+                            refused = "";
+                            editingStanding = -1;
+                        }
                         visible: root.current.id === "workspaces"
                         width: parent.width
                         topPadding: 6
@@ -4293,11 +4300,14 @@ PanelWindow {
 
                                         required property var modelData
                                         required property int index
+                                        readonly property bool isStanding: wsList.modelData.key === "standing"
+                                        readonly property bool editing: isStanding && workspacesPage.editingStanding === wsItem.index
 
                                         width: wsList.width
                                         implicitHeight: 32
 
                                         Text {
+                                            visible: !wsItem.editing
                                             anchors.left: parent.left
                                             anchors.leftMargin: 10
                                             anchors.right: wsButtons.left
@@ -4312,6 +4322,51 @@ PanelWindow {
                                             font.pixelSize: 13
                                         }
 
+                                        Rectangle {
+                                            visible: wsItem.editing
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 6
+                                            anchors.right: wsButtons.left
+                                            anchors.rightMargin: 6
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: 26
+                                            radius: 6
+                                            color: Theme.surface2
+                                            border.width: renameField.activeFocus ? 1 : 0
+                                            border.color: Theme.accent
+
+                                            TextInput {
+                                                id: renameField
+
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                clip: true
+                                                color: Theme.fg
+                                                selectionColor: Theme.accentBg
+                                                font.family: Theme.font
+                                                font.pixelSize: 13
+                                                maximumLength: 256
+                                                validator: RegularExpressionValidator {
+                                                    regularExpression: /[^"'`\\@\x00-\x1f\x7f]*/
+                                                }
+                                                onAccepted: {
+                                                    const error = WorkspacesData.renameStanding(wsItem.index, wsItem.modelData, text);
+                                                    workspacesPage.changed(error);
+                                                    if (error === "") {
+                                                        workspacesPage.editingStanding = -1;
+                                                        keys.forceActiveFocus();
+                                                    }
+                                                }
+                                                Keys.onEscapePressed: {
+                                                    workspacesPage.editingStanding = -1;
+                                                    workspacesPage.refused = "";
+                                                    keys.forceActiveFocus();
+                                                }
+                                            }
+                                        }
+
                                         Row {
                                             id: wsButtons
 
@@ -4321,11 +4376,28 @@ PanelWindow {
                                             spacing: 4
 
                                             StepButton {
+                                                visible: wsItem.isStanding && !wsItem.editing
+                                                name: "document-edit-symbolic"
+                                                value: 0
+                                                next: 1
+                                                onActivated: {
+                                                    workspacesPage.refused = "";
+                                                    workspacesPage.editingStanding = wsItem.index;
+                                                    renameField.text = wsItem.modelData;
+                                                    renameField.selectAll();
+                                                    renameField.forceActiveFocus();
+                                                }
+                                            }
+
+                                            StepButton {
                                                 visible: wsList.modelData.ordered
                                                 name: "go-up-symbolic"
                                                 value: wsItem.index
                                                 next: Math.max(0, wsItem.index - 1)
-                                                onActivated: workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, -1))
+                                                onActivated: {
+                                                    workspacesPage.editingStanding = -1;
+                                                    workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, -1));
+                                                }
                                             }
 
                                             StepButton {
@@ -4333,14 +4405,20 @@ PanelWindow {
                                                 name: "go-down-symbolic"
                                                 value: wsItem.index
                                                 next: Math.min(wsList.items.length - 1, wsItem.index + 1)
-                                                onActivated: workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, 1))
+                                                onActivated: {
+                                                    workspacesPage.editingStanding = -1;
+                                                    workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, 1));
+                                                }
                                             }
 
                                             StepButton {
                                                 name: "edit-delete-symbolic"
                                                 value: 0
                                                 next: 1
-                                                onActivated: workspacesPage.changed(WorkspacesData.removeItem(wsList.modelData.key, wsItem.index, wsItem.modelData))
+                                                onActivated: {
+                                                    workspacesPage.editingStanding = -1;
+                                                    workspacesPage.changed(WorkspacesData.removeItem(wsList.modelData.key, wsItem.index, wsItem.modelData));
+                                                }
                                             }
                                         }
                                     }

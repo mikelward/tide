@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    editedList, editedWorkspace, itemNote, movedItem, withAskForName, withItem, withoutItem, withoutPinned, withPinned,
+    editedList, editedWorkspace, itemNote, movedItem, renamedStanding, withAskForName, withItem, withoutItem, withoutPinned, withPinned,
     workspaceHeading,
 } from "./workspacepage.mjs";
 import { loadWorkspaceSettings, workspaceSetting } from "./workspacenames.mjs";
@@ -67,4 +67,39 @@ test("a workspace's switch and pinned apps go to the local file, the settings in
     assert.match(editedWorkspace(SHARED, null, "a@b", w => withAskForName(w, true)).error, /workspaceSettings: "a@b"/);
     assert.equal(workspaceHeading("in", 0), "in · home");
     assert.equal(workspaceHeading("re", 1), "re");
+});
+
+test("renaming a standing workspace updates standing, carries over workspaceSettings, and refuses collisions", () => {
+    const withSettings = JSON.stringify({
+        standing: ["in", "re", "oc", "me"],
+        workspaceSettings: { re: { askForName: true, pinnedApps: ["gmail"] }, in: { askForName: false, pinnedApps: [] } },
+    });
+    const r = renamedStanding(withSettings, '{"muted": ["slack"]}', 1, "re", " read ");
+    assert.equal(r.oldName, "re");
+    assert.equal(r.newName, "read");
+    assert.deepEqual(r.list, ["in", "read", "oc", "me"]);
+    const saved = JSON.parse(r.text);
+    assert.deepEqual(saved.muted, ["slack"]);
+    assert.deepEqual(saved.workspaceSettings, {
+        read: { askForName: true, pinnedApps: ["gmail"] },
+        in: { askForName: false, pinnedApps: [] },
+    });
+    // Case-only rename is allowed and moves its settings key.
+    const cased = renamedStanding(withSettings, r.text, 1, "read", "Read");
+    assert.deepEqual(cased.list, ["in", "Read", "oc", "me"]);
+    assert.deepEqual(JSON.parse(cased.text).workspaceSettings.Read, { askForName: true, pinnedApps: ["gmail"] });
+    assert.equal(JSON.parse(cased.text).workspaceSettings.read, undefined);
+    // Renaming to __proto__ keeps its workspaceSettings entry in JSON instead of mutating Object.prototype.
+    const proto = renamedStanding(withSettings, null, 1, "re", "__proto__");
+    assert.equal(proto.error, undefined);
+    assert.match(proto.text, /"__proto__":\s*\{/);
+    // Unchanged name writes nothing.
+    const same = renamedStanding(SHARED, null, 0, "in", " in ");
+    assert.equal(same.unchanged, true);
+    assert.equal(same.text, null);
+    // Collisions (ignoring case), invalid names, and stale indices are refused.
+    assert.match(renamedStanding(SHARED, null, 1, "re", "OC").error, /oc is already in the list/);
+    assert.match(renamedStanding(SHARED, null, 1, "re", "bad@name").error, /can't have/);
+    assert.match(renamedStanding(SHARED, null, 1, "re", "   ").error, /needs a name/);
+    assert.match(renamedStanding(SHARED, null, 0, "re", "read").error, /entry 1 isn't re/);
 });

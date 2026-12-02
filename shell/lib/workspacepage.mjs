@@ -6,7 +6,7 @@
 
 import { jsonError } from "./clocks.mjs";
 import {
-    loadWorkspaceSettings, parseWorkspaceSettings, sameName, workspaceSetting, workspaceSettingsOf,
+    checkName, loadWorkspaceSettings, parseWorkspaceSettings, sameName, workspaceSetting, workspaceSettingsOf,
 } from "./workspacenames.mjs";
 
 // The page's lists, in its order: which keep an order that matters (the
@@ -129,6 +129,61 @@ export function editedList(sharedText, localText, key, change) {
         return { error: checked.error };
     }
     return { text, list: result.list };
+}
+
+// workspaces.local.json's text with standing workspace `oldName` (at `index`
+// if given) renamed to `rawNewName`, moving its workspaceSettings entry if
+// it has one: {text, list, oldName, newName} (with `unchanged: true` and
+// `text: null` when the name didn't change), or {error}. A case-only rename
+// is allowed; colliding with another standing workspace (ignoring case) is
+// refused.
+export function renamedStanding(sharedText, localText, index, oldName, rawNewName) {
+    const loaded = loadWorkspaceSettings(sharedText, localText);
+    if (loaded.errors.length > 0) {
+        return { error: loaded.errors[0] };
+    }
+    const standing = loaded.settings.standing.slice();
+    const at = itemIndex(standing, index, oldName);
+    if (at < 0) {
+        return missing(index, oldName);
+    }
+    const checked = checkName(rawNewName);
+    if (checked.error) {
+        return { error: checked.error };
+    }
+    const newName = checked.name;
+    const clash = standing.find((n, i) => i !== at && sameName(n, newName));
+    if (clash !== undefined) {
+        return { error: `${clash} is already in the list` };
+    }
+    if (newName === oldName) {
+        return { text: null, list: standing, oldName, newName, unchanged: true };
+    }
+    const local = localObject(localText);
+    if (local.error) {
+        return local;
+    }
+    standing[at] = newName;
+    const next = Object.assign({}, local, { standing });
+    const all = workspaceSettingsOf(loaded.settings);
+    const oldKey = Object.keys(all).find(k => sameName(k, oldName));
+    if (oldKey !== undefined) {
+        const updated = Object.create(null);
+        for (const k of Object.keys(all)) {
+            if (k === oldKey) {
+                updated[newName] = all[k];
+            } else if (!sameName(k, newName)) {
+                updated[k] = all[k];
+            }
+        }
+        next.workspaceSettings = updated;
+    }
+    const text = JSON.stringify(next, null, 2) + "\n";
+    const parsed = parseWorkspaceSettings(text);
+    if (parsed.error) {
+        return { error: parsed.error };
+    }
+    return { text, list: standing, oldName, newName };
 }
 
 // The list with `raw` added at the end, trimmed: {list} or {error}. One

@@ -338,9 +338,9 @@ test("moving the selection stops at the ends", () => {
     assert.equal(moved(0, 1, 0), -1);
 });
 
-test("the quick actions are the screenshots, the session, settings, the toggles, clearing the clipboard, reload and reporting a bug", () => {
+test("the quick actions are the screenshots, rename workspace, the session, settings, the toggles, clearing the clipboard, reload and reporting a bug", () => {
     assert.deepEqual(quickActions({ notifications: true }).map(q => q.id), [
-        "screenshot-window", "screenshot-screen", "screenshot-region",
+        "screenshot-window", "screenshot-screen", "screenshot-region", "rename-workspace",
         "lock", "logout", "suspend", "reboot", "poweroff",
         "settings",
         ...PAGES.map(p => `settings-${p.id}`),
@@ -808,13 +808,16 @@ test("on Plasma, kstart runs an app by its desktop ID and an action by its comma
     assert.deepEqual(launchCommand(launcherItems([top])[1], true), ["kstart", "--", "xdg-terminal-exec", "htop", "--tree"]);
 });
 
-test("on Plasma, the actions are the screenshots and the session's, without tide's keys", () => {
-    const actions = quickActions({ plasma: true });
-    assert.deepEqual(actions.map(a => a.id), ["screenshot-window", "screenshot-screen", "screenshot-region", "lock", "logout", "suspend", "reboot", "poweroff", "report-bug"]);
+test("on Plasma, the actions are the screenshots, rename workspace and the session's, without tide's keys", () => {
+    const actions = quickActions({ plasma: true, workspace: "docs" });
+    assert.deepEqual(actions.map(a => a.id), ["screenshot-window", "screenshot-screen", "screenshot-region", "rename-workspace", "lock", "logout", "suspend", "reboot", "poweroff", "report-bug"]);
+    assert.equal(actions.find(a => a.id === "rename-workspace").sub, "Currently docs");
     assert.equal(actions.every(a => a.hint === ""), true);
-    assert.deepEqual(actions.map(a => a.rank), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(actions.map(a => a.rank), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     // The same words find them as under tide.
     assert.deepEqual(actions.find(a => a.id === "logout").keywords, quickActions().find(a => a.id === "logout").keywords);
+    assert.deepEqual(quickCommand("rename-workspace"), { shell: "rename-workspace" });
+    assert.deepEqual(quickCommand("rename-workspace", { plasma: true }), { shell: "rename-workspace" });
 });
 
 test("on Plasma, Spectacle takes the screenshots, logind locks, and Plasma asks before logging out", () => {

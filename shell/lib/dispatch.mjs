@@ -167,6 +167,17 @@ export function minimizeWindow(address, name, lua) {
         + `else hl.dispatch(${move}) end end`;
 }
 
+// Move an already-minimized window at `address` to workspace `name`'s
+// minimize workspace without changing focus: used when a workspace is
+// renamed (SPEC.md §6.5).
+export function moveMinimizedWindow(address, name, lua) {
+    const w = windowAddress(address);
+    const target = minimizedWorkspace(workspaceName(name));
+    return lua
+        ? `hl.dsp.window.move({ workspace = ${luaString(target)}, follow = false, window = ${luaString(w)} })`
+        : `movetoworkspacesilent ${target},${w}`;
+}
+
 // Float the window at `address`, leaving one floating already as it is: a
 // window a new floating rule covers that opened before it (SPEC.md §6.4).
 export function floatWindow(address, lua) {
