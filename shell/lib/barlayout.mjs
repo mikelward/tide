@@ -178,10 +178,15 @@ export const INSETS = Object.freeze({
 // the title's width, and the pills' x.
 export function placed(list, sizes, { width, pills = 0, margin = { left: 12, right: 6 } }) {
     // An item with nothing to show, 0 px wide (an empty title, say), takes
-    // no place, so it leaves no gap.
+    // no place, so it leaves no gap — except a shown title in the center,
+    // which keeps its half when other items share the center (and it isn't
+    // the middle of an odd center) so they stay put as the title comes and
+    // goes.
     const zones = {};
     for (const z of ZONES) {
-        zones[z] = list.filter((e) => e.zone === z && e.shown && (sizes[e.id] ?? 0) > 0).map((e) => e.id);
+        zones[z] = list
+            .filter((e) => e.zone === z && e.shown && ((sizes[e.id] ?? 0) > 0 || (z === "center" && e.id === "title")))
+            .map((e) => e.id);
     }
     const w = (id, title) => (id === "title" ? title : Math.max(0, sizes[id] ?? 0));
     // The gap after `a` and before `b`: wider beside the title, less the
@@ -201,15 +206,75 @@ export function placed(list, sizes, { width, pills = 0, margin = { left: 12, rig
     const hasRight = rightFirst !== undefined;
     // Where the right side starts, and where the left ends.
     const rightBound = (title) => (hasRight ? rightStart(title) : width - margin.right);
-    // The center's edges: how far left it may start, and how far right it
-    // may end, clear of the sides by the gap its neighbors call for.
-    const loEdge = (title) => (has(zones.left) ? leftEnd(title) + gap(last(zones.left), zones.center[0]) : margin.left);
-    const hiEdge = (title) => rightBound(title) - (hasRight ? gap(last(zones.center), rightFirst) : 0);
-    // The point in the center zone that sits on the bar's middle, as its
-    // distance from the zone's start: with an odd number of items, the
-    // middle one's middle, the others either side; with an even number,
-    // halfway across the gap between the two halves, so the first half
-    // ends at the middle and the second starts there.
+    // Lay out `ids` relative to the bar's middle (0 is width/2): with an odd
+    // number of items, the middle one sits on it; with an even number, the
+    // first half ends half a gap before it and the second starts half a gap
+    // after. When `title === 0` and `dropTitle` is false, a non-middle title
+    // keeps its half so the other items stay put, while drawing nothing and
+    // adding no empty edge.
+    const centerPlace = (title, dropTitle = false) => {
+        const ids = zones.center;
+        const midTitle = ids.length % 2 === 1 && ids[Math.floor(ids.length / 2)] === "title";
+        const active = title === 0 && (dropTitle || midTitle) ? ids.filter((id) => id !== "title") : ids;
+        if (active.length === 0) {
+            return { items: [], start: 0, end: 0 };
+        }
+        const items = [];
+        const pushRight = (sub, from) => {
+            let at = from;
+            sub.forEach((id, i) => {
+                if (i > 0) {
+                    at += gap(sub[i - 1], id);
+                }
+                items.push({ id, at });
+                at += w(id, title);
+            });
+        };
+        const pushLeft = (sub, endAt) => pushRight(sub, endAt - span(sub, title));
+        const vis = (sub) => (title === 0 ? sub.filter((id) => id !== "title") : sub);
+        const k = Math.floor(active.length / 2);
+        if (active.length % 2 === 1) {
+            const mid = active[k];
+            const mw = w(mid, title);
+            const left = vis(active.slice(0, k));
+            const right = vis(active.slice(k + 1));
+            if (left.length > 0) {
+                pushLeft(left, -mw / 2 - gap(last(left), mid));
+            }
+            items.push({ id: mid, at: -mw / 2 });
+            if (right.length > 0) {
+                pushRight(right, mw / 2 + gap(mid, right[0]));
+            }
+        } else {
+            const halfGap = gap(active[k - 1], active[k]) / 2;
+            const left = vis(active.slice(0, k));
+            const right = vis(active.slice(k));
+            if (left.length > 0) {
+                pushLeft(left, -halfGap);
+            }
+            if (right.length > 0) {
+                pushRight(right, halfGap);
+            }
+        }
+        const start = items[0].at;
+        const tail = items[items.length - 1];
+        return { items, start, end: tail.at + w(tail.id, title) };
+    };
+    // The center's edges: how far left its first visible item may start, and
+    // how far right its last may end, clear of the sides by the gap its
+    // neighbors call for.
+    const loEdge = (title, firstId) => (has(zones.left) ? leftEnd(title) + gap(last(zones.left), firstId) : margin.left);
+    const hiEdge = (title, lastId) => rightBound(title) - (hasRight ? gap(lastId, rightFirst) : 0);
+    // Where the bar's middle (0 in centerPlace) lands once the center zone
+    // is moved over only as far as it must to clear the sides; too crowded
+    // to clear both, it keeps clear of the left.
+    const centerOrigin = (cp, title) => {
+        const lo = loEdge(title, cp.items[0].id);
+        const hi = hiEdge(title, last(cp.items).id);
+        return Math.max(lo - cp.start, Math.min(width / 2, hi - cp.end));
+    };
+    // The point in the center zone that sits on the bar's middle while sizing
+    // a positive-width centered title, as its distance from the zone's start.
     const pivot = (title) => {
         const ids = zones.center;
         const k = Math.floor(ids.length / 2);
@@ -218,20 +283,13 @@ export function placed(list, sizes, { width, pills = 0, margin = { left: 12, rig
         }
         return ids.length > 0 ? span(ids.slice(0, k), title) + gap(ids[k - 1], ids[k]) / 2 : 0;
     };
-    // The center's x: its pivot on the bar's middle, moved only as far as
-    // it must to clear the sides; too crowded to clear both, it keeps
-    // clear of the left.
-    const centerX = (title) => {
-        const cw = span(zones.center, title);
-        return Math.max(loEdge(title), Math.min(width / 2 - pivot(title), hiEdge(title) - cw));
-    };
 
     // The title's width: the most its zone leaves once the others are
     // where they'll really be, at most what it would like.
     let title = 0;
     const want = Math.max(0, sizes.title ?? 0);
     const zone = ZONES.find((z) => zones[z].includes("title"));
-    if (zone === "center") {
+    if (zone === "center" && want > 0) {
         // The pivot stays on the middle, so the title may grow only until
         // the zone reaches a side. Of each px the title grows, `a` falls
         // before the pivot: all of it in the first half, half of it as the
@@ -239,8 +297,8 @@ export function placed(list, sizes, { width, pills = 0, margin = { left: 12, rig
         const p0 = pivot(0);
         const c0 = span(zones.center, 0);
         const a = pivot(1) - p0;
-        const lo = loEdge(0);
-        const hi = hiEdge(0);
+        const lo = loEdge(0, zones.center[0]);
+        const hi = hiEdge(0, last(zones.center));
         const room = [];
         if (width / 2 - p0 < lo || width / 2 - p0 + c0 > hi) {
             // The zone is moved over even with no title, so the pivot
@@ -257,19 +315,21 @@ export function placed(list, sizes, { width, pills = 0, margin = { left: 12, rig
         title = Math.min(...room);
     } else if (zone === "left") {
         // Up to where the center really starts, or the right side.
-        const next = has(zones.center) ? zones.center[0] : rightFirst;
-        const bound = has(zones.center) ? centerX(0) : rightBound(0);
+        const cp = centerPlace(0);
+        const next = has(cp.items) ? cp.items[0].id : rightFirst;
+        const bound = has(cp.items) ? centerOrigin(cp, 0) + cp.start : rightBound(0);
         title = bound - (next !== undefined ? gap(last(zones.left), next) : 0) - leftEnd(0);
     } else if (zone === "right") {
         // From where the center really ends, or the left side.
-        const before = has(zones.center) ? last(zones.center) : last(zones.left);
-        const bound = has(zones.center) ? centerX(0) + span(zones.center, 0) : (has(zones.left) ? leftEnd(0) : margin.left);
+        const cp = centerPlace(0);
+        const before = has(cp.items) ? last(cp.items).id : last(zones.left);
+        const bound = has(cp.items) ? centerOrigin(cp, 0) + cp.end : (has(zones.left) ? leftEnd(0) : margin.left);
         title = rightBound(0) - (before !== undefined ? gap(before, rightFirst) : 0) - bound;
     }
     title = Math.max(0, Math.floor(Math.min(want, title)));
-    // A title squeezed to nothing takes no place, as an empty one doesn't,
-    // so its gaps can't push the others off the bar.
-    if (zone !== undefined && title === 0) {
+    // A title in left or right squeezed to nothing takes no place, so its
+    // gaps can't push the others off the bar.
+    if (zone !== undefined && zone !== "center" && title === 0) {
         zones[zone] = zones[zone].filter((id) => id !== "title");
     }
 
@@ -286,6 +346,17 @@ export function placed(list, sizes, { width, pills = 0, margin = { left: 12, rig
     };
     lay(zones.left, margin.left);
     lay(zones.right, width - margin.right - span(zones.right, title));
-    lay(zones.center, Math.round(centerX(title)));
+    let cp = centerPlace(title);
+    if (title === 0 && has(cp.items) && cp.end - cp.start > hiEdge(0, last(cp.items).id) - loEdge(0, cp.items[0].id)) {
+        // Even with no title the center can't clear both sides, so drop the
+        // empty title's split gap too rather than push items off the bar.
+        cp = centerPlace(0, true);
+    }
+    if (has(cp.items)) {
+        const start = Math.round(centerOrigin(cp, title) + cp.start);
+        cp.items.forEach((item) => {
+            x[item.id] = start + (item.at - cp.start);
+        });
+    }
     return { x, title, pills: rightStart(title) };
 }
