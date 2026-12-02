@@ -2995,7 +2995,10 @@ See [`bar.png`](docs/mocks/bar.png).
     warning stays first in the status icons, wherever they go, and shows
     even with them turned off.
   - An item with nothing to show, such as the title with no window
-    focused, takes no place, so it leaves no gap.
+    focused, takes no place, so it leaves no gap — except a shown title
+    sharing the center zone (when it isn't the middle item of an odd
+    center), which keeps its half so the other centered items don't shift
+    when the title comes and goes.
   - It's `barLayout` in `appearance.json` (§15); `shell/lib/barlayout.mjs`
     makes a stored list whole and places the items.
 - **Left:** tide's logo, two waves in the accent blue

@@ -153,12 +153,49 @@ test("a crowded center moves over only as far as it must, and keeps clear of the
     assert.equal(p.x.workspaces, 12 + 20 + GAP);
 });
 
-test("an item with nothing to show, an empty title say, leaves no gap", () => {
-    const list = layoutList([{ id: "logo", zone: "left", shown: true }, { id: "workspaces", zone: "center", shown: true },
+test("an empty shown title in the center keeps its half so the other items stay put", () => {
+    // Two centered items (even): workspaces stays right-aligned from the
+    // bar's middle whether the title has text or is empty.
+    const pair = layoutList([{ id: "logo", zone: "left", shown: true }, { id: "workspaces", zone: "center", shown: true },
         { id: "title", zone: "center", shown: true }, { id: "icons", zone: "right", shown: true }]);
-    const p = placed(list, Object.assign({}, SIZES, { title: 0 }), { width: 1920 });
-    assert.equal(p.x.workspaces, (1920 - 300) / 2, "centered alone, with no title gap beside it");
-    assert.equal(p.x.title, undefined);
+    const withTitle = placed(pair, SIZES, { width: 1920 });
+    const emptyTitle = placed(pair, Object.assign({}, SIZES, { title: 0 }), { width: 1920 });
+    assert.equal(emptyTitle.x.workspaces, withTitle.x.workspaces, "workspaces stay put with no title");
+    assert.equal(emptyTitle.x.workspaces + 300 + TITLE_GAP / 2, 1920 / 2);
+    assert.equal(emptyTitle.x.title, undefined);
+    // Turning the title off centers the workspaces alone.
+    const titleOff = layoutList([{ id: "logo", zone: "left", shown: true }, { id: "workspaces", zone: "center", shown: true },
+        { id: "title", zone: "center", shown: false }, { id: "icons", zone: "right", shown: true }]);
+    assert.equal(placed(titleOff, SIZES, { width: 1920 }).x.workspaces, (1920 - 300) / 2);
+    // Mirror order (title left of workspaces): workspaces stays left-aligned from middle.
+    const mirror = layoutList([{ id: "logo", zone: "left", shown: true }, { id: "title", zone: "center", shown: true },
+        { id: "workspaces", zone: "center", shown: true }, { id: "icons", zone: "right", shown: true }]);
+    assert.equal(placed(mirror, Object.assign({}, SIZES, { title: 0 }), { width: 1920 }).x.workspaces,
+        placed(mirror, SIZES, { width: 1920 }).x.workspaces);
+    // Four centered items (even): the first half stays pinned when title is empty.
+    const four = layoutList([{ id: "logo", zone: "center", shown: true }, { id: "workspaces", zone: "center", shown: true },
+        { id: "title", zone: "center", shown: true }, { id: "clocks", zone: "center", shown: true },
+        { id: "icons", zone: "right", shown: true }]);
+    const fourSizes = Object.assign({}, SIZES, { clocks: 120 });
+    const fourFull = placed(four, fourSizes, { width: 1920 });
+    const fourEmpty = placed(four, Object.assign({}, fourSizes, { title: 0 }), { width: 1920 });
+    assert.equal(fourEmpty.x.logo, fourFull.x.logo);
+    assert.equal(fourEmpty.x.workspaces, fourFull.x.workspaces);
+    // Three centered items (odd) with title on an edge: the middle item stays centered.
+    const three = layoutList([{ id: "logo", zone: "center", shown: true }, { id: "workspaces", zone: "center", shown: true },
+        { id: "title", zone: "center", shown: true }, { id: "icons", zone: "right", shown: true }]);
+    const threeFull = placed(three, SIZES, { width: 1920 });
+    const threeEmpty = placed(three, Object.assign({}, SIZES, { title: 0 }), { width: 1920 });
+    assert.equal(threeEmpty.x.workspaces, threeFull.x.workspaces);
+    assert.equal(threeEmpty.x.logo, threeFull.x.logo);
+    // Crowded right side pushes workspaces without a phantom title gap.
+    const crowded = placed(pair, Object.assign({}, SIZES, { title: 0, icons: 1000 }), { width: 1920 });
+    assert.equal(crowded.x.workspaces + 300 + GAP, crowded.x.icons);
+    // An empty title on the left or right still leaves no gap.
+    const side = layoutList([{ id: "logo", zone: "left", shown: true }, { id: "title", zone: "left", shown: true },
+        { id: "workspaces", zone: "left", shown: true }, { id: "icons", zone: "right", shown: true }]);
+    const sideEmpty = placed(side, Object.assign({}, SIZES, { title: 0 }), { width: 1920 });
+    assert.equal(sideEmpty.x.workspaces, 12 + 20 + GAP);
 });
 
 test("a title beside a centered zone that the other side pushes over leaves the center room", () => {
