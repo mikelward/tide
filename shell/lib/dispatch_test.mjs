@@ -1,7 +1,7 @@
 // Tests for dispatch.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { focusWorkspace, focusWorkspaceName, renameWorkspace, focusWindow, toggleMaximize, moveWindowToWorkspace, moveWindowToNamed, closeWindow, minimizeWindow, sendWindowTo, floatWindow, sendShortcut, recordingKeys, tidewmRecordingKeys } from "./dispatch.mjs";
+import { focusWorkspace, focusWorkspaceName, renameWorkspace, focusWindow, toggleMaximize, moveWindowToWorkspace, moveWindowToNamed, closeWindow, minimizeWindow, moveMinimizedWindow, sendWindowTo, floatWindow, sendShortcut, recordingKeys, tidewmRecordingKeys } from "./dispatch.mjs";
 
 test("a Lua config gets hl.dsp calls", () => {
     assert.equal(focusWorkspace(3, true), "hl.dsp.focus({ workspace = 3 })");
@@ -123,4 +123,17 @@ test("recording a shortcut goes to conf's tide-keys submap and back", () => {
 test("on tidewm, recording a shortcut goes to conf's tide-keys mode and back", () => {
     assert.equal(tidewmRecordingKeys(true), "mode tide-keys");
     assert.equal(tidewmRecordingKeys(false), "mode default");
+});
+
+test("moving a minimized window keeps its special:minimized: workspace selector without changing focus", () => {
+    assert.equal(
+        moveMinimizedWindow("55AA01", "read@DP-1", true),
+        'hl.dsp.window.move({ workspace = "special:minimized:read@DP-1", follow = false, window = "address:0x55aa01" })',
+    );
+    assert.equal(
+        moveMinimizedWindow("0x55aa01", "read@DP-1", false),
+        "movetoworkspacesilent special:minimized:read@DP-1,address:0x55aa01",
+    );
+    assert.throws(() => moveMinimizedWindow("not-hex", "read", true), /not a window address/);
+    assert.throws(() => moveMinimizedWindow("55aa01", "a\nb", true), /not a workspace name/);
 });

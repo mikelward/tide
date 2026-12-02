@@ -47,6 +47,11 @@ export function createCommand(count, name) {
     return ["busctl", "--user", "--", "call", KWIN, ...VDM, "createDesktop", "us", String(count), name];
 }
 
+// Renames the desktop with ID `id` to `name`.
+export function renameCommand(id, name) {
+    return ["busctl", "--user", "--", "call", KWIN, ...VDM, "setDesktopName", "ss", id, name];
+}
+
 // The ID of the desktop named `name`, exactly, among parseDesktops's
 // `desktops`, or null.
 export function desktopNamed(desktops, name) {

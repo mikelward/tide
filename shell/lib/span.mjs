@@ -18,3 +18,19 @@ export function workspaceOf(name) {
     const at = s.lastIndexOf(SEP);
     return at > 0 && at < s.length - 1 ? s.slice(0, at) : s;
 }
+
+// A Hyprland workspace part `partName` (`NAME` or `NAME@OUT`) renamed from
+// workspace `from` to `to`, keeping its monitor suffix, or null when it
+// belongs to another workspace (or is a special workspace).
+export function renamedPart(partName, from, to) {
+    const s = String(partName ?? "");
+    if (s.startsWith("special:")) {
+        return null;
+    }
+    const at = s.lastIndexOf(SEP);
+    const base = at > 0 && at < s.length - 1 ? s.slice(0, at) : s;
+    if (base.toLowerCase() !== String(from ?? "").toLowerCase()) {
+        return null;
+    }
+    return at > 0 && at < s.length - 1 ? to + s.slice(at) : to;
+}

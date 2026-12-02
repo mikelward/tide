@@ -58,7 +58,11 @@ PanelWindow {
     // reshuffle the list under the pointer.
     property var apps: []
     // The toggles' rows say whether they're on, so they follow the state.
-    readonly property var items: root.plasma ? root.apps.concat(Search.quickActions({ plasma: true })) : root.apps.concat(Search.quickActions({
+    readonly property var items: root.plasma ? root.apps.concat(Search.quickActions({
+        plasma: true,
+        workspace: KWinData.currentName
+    })) : root.apps.concat(Search.quickActions({
+        workspace: Compositor.currentWorkspaceName,
         notifications: NotificationData.enabled,
         dnd: NotificationData.dnd,
         dark: AppearanceData.dark,
@@ -324,6 +328,12 @@ PanelWindow {
         const what = root.quick(id);
         if (what.shell === "settings") {
             SettingsData.open(what.page);
+        } else if (what.shell === "rename-workspace") {
+            if (root.plasma) {
+                KWinPromptData.askRename();
+            } else {
+                PromptData.askRename("");
+            }
         } else if (what.shell === "dnd") {
             NotificationData.setDnd(!NotificationData.dnd);
         } else if (what.shell === "dark-style") {

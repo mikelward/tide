@@ -320,6 +320,58 @@ Singleton {
         return root.editList(key, list => Page.withoutItem(list, index, item));
     }
 
+    // Renames standing workspace `oldName` (at `index` if given) to `newName`,
+    // carrying over its workspaceSettings entry and renaming any live workspace
+    // (including home and multi-monitor parts). Returns why not, or "".
+    function renameStanding(index, oldName, newName) {
+        const sharedText = shared.readNow();
+        const localText = local.readNow();
+        const broken = [shared.broken, local.broken].filter(b => b !== "");
+        if (broken.length > 0) {
+            return `${broken[0]}; not renaming ${oldName}`;
+        }
+        const result = Page.renamedStanding(sharedText, localText, index, oldName, newName);
+        if (result.error) {
+            return `${result.error}; not renaming ${oldName}`;
+        }
+        if (result.unchanged) {
+            return "";
+        }
+        const liveNames = Ws.workspaceOrder(Compositor.workspaces, root.standing).map(w => w.name);
+        const clash = liveNames.find(n => !Names.sameName(n, result.oldName) && Names.sameName(n, result.newName));
+        if (clash !== undefined) {
+            return `${clash} already exists; not renaming ${oldName}`;
+        }
+        const error = local.writeNow(result.text);
+        root.saveFailure = error === "" ? "" : `${error}; standing not saved`;
+        root.load();
+        if (root.saveFailure === "") {
+            Compositor.renameNamedWorkspace(result.oldName, result.newName);
+        }
+        root.report();
+        return root.saveFailure;
+    }
+
+    // Renames any workspace `from` to `to`: if `from` is a standing workspace,
+    // updates its standing entry and workspaceSettings too; otherwise renames
+    // the live workspace directly. Returns why not, or "".
+    function renameLive(from, to) {
+        const at = root.standing.findIndex(n => Names.sameName(n, from));
+        if (at >= 0) {
+            return root.renameStanding(at, root.standing[at], to);
+        }
+        const names = Ws.workspaceOrder(Compositor.workspaces, root.standing).map(w => w.name);
+        const choice = Names.renameChoice({ names: names, from: from, typed: to });
+        if (choice.error) {
+            return choice.error;
+        }
+        if (choice.unchanged) {
+            return "";
+        }
+        Compositor.renameNamedWorkspace(from, choice.name);
+        return "";
+    }
+
     // The Workspaces page's settings for one workspace (SPEC.md §16):
     // its askForName switch, and adding or taking out a pinned app, in
     // workspaces.local.json, as Page.editedWorkspace makes it. Each

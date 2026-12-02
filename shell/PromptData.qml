@@ -71,6 +71,17 @@ Singleton {
         root.ask({ kind: "move", address: address });
     }
 
+    // Rename workspace action: asks for a new name for `from` (or the current
+    // workspace on the focused monitor).
+    function askRename(from) {
+        const name = from || Compositor.currentWorkspaceName;
+        if (!name || name.startsWith("special:")) {
+            console.log("tide: rename workspace with no regular workspace showing; nothing to rename");
+            return;
+        }
+        root.ask({ kind: "rename", from: name });
+    }
+
     // The launcher's Ctrl+Enter: `argv` is what follows `tide launch`, run
     // in `cwd`, and `apps` the IDs it grants. It always asks.
     function askLaunch(argv, cwd, apps) {
@@ -121,6 +132,11 @@ Singleton {
             root.launch(a.name, a.launch, a.cwd);
         } else if (a.go !== undefined) {
             Compositor.goToWorkspace(a.go, "the name prompt");
+        } else if (a.rename !== undefined) {
+            const err = WorkspacesData.renameLive(a.rename.from, a.rename.to);
+            if (err !== "") {
+                console.warn(`tide: couldn't rename workspace ${a.rename.from}: ${err}`);
+            }
         } else {
             Compositor.moveWindowToNamed(a.move, a.name, "the name prompt");
         }
@@ -191,7 +207,10 @@ Singleton {
         function move(): void {
             root.askMove();
         }
-        // The kind of the prompt shown ("go", "move", "window" or
+        function rename(): void {
+            root.askRename("");
+        }
+        // The kind of the prompt shown ("go", "move", "rename", "window" or
         // "launch"), or "" with none: for the integration test.
         function shown(): string {
             return root.current?.kind ?? "";

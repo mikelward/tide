@@ -790,7 +790,28 @@ export function promptWanted(client, settings, resolved = {}) {
 // window's short name: that comes first, as a new name or the workspace
 // that has it, and every other workspace follows in the bar's order, since
 // you haven't typed anything to filter them by.
-export function promptRows({ names, typed, suggested = false }) {
+// What Enter on a rename prompt does: {name} (with `unchanged: true` if
+// identical to `from`), or {error} when the typed name is invalid or already
+// used by another workspace (case-insensitively; case-only renames are allowed).
+export function renameChoice({ names = [], from = "", typed }) {
+    const checked = checkName(typed);
+    if (checked.error) {
+        return checked;
+    }
+    if (checked.name === from) {
+        return { name: checked.name, unchanged: true };
+    }
+    const clash = names.find((n) => !sameName(n, from) && sameName(n, checked.name));
+    if (clash !== undefined) {
+        return { error: `${clash} already exists` };
+    }
+    return { name: checked.name };
+}
+
+export function promptRows({ names, typed, suggested = false, kind = "" }) {
+    if (kind === "rename") {
+        return [];
+    }
     const t = String(typed ?? "").trim();
     const rows = [];
     const existing = matchName(names, t);
@@ -824,7 +845,10 @@ export function promptRows({ names, typed, suggested = false }) {
 
 // What Enter on row `selected` does: {name} to go to, or {error} saying
 // why nothing can. With no row, it's why the typed name won't do.
-export function promptChoice({ rows, selected, typed }) {
+export function promptChoice({ rows, selected, typed, kind = "", from = "", names = [] }) {
+    if (kind === "rename") {
+        return renameChoice({ names, from, typed });
+    }
     const row = rows[selected];
     if (row) {
         return { name: row.name };
@@ -837,11 +861,12 @@ export function promptChoice({ rows, selected, typed }) {
 }
 
 // The line above the prompt's text, saying what Enter will do.
-export function promptHeading(kind) {
+export function promptHeading(kind, from = "") {
     switch (kind) {
     case "launch": return "Open on the workspace named";
     case "go": return "Go to the workspace named";
     case "move": return "Move this window to the workspace named";
+    case "rename": return from ? `Rename ${from} to` : "Rename this workspace to";
     default: return "This window goes to the workspace named";
     }
 }
@@ -851,6 +876,7 @@ export function promptHeading(kind) {
 //   {launch: argv, cwd, name}           launch it there (Ctrl+Enter)
 //   {go: name}                          go there, moving no window
 //   {move: address, name}               move the window there, following it
+//   {rename: {from, to}}                rename workspace `from` to `to`
 // A new name makes the workspace either way: Hyprland makes one on going
 // to a name no workspace has.
 export function promptAnswer(request, name) {
@@ -862,6 +888,9 @@ export function promptAnswer(request, name) {
     }
     if (request.kind === "go") {
         return { go: name };
+    }
+    if (request.kind === "rename") {
+        return { rename: { from: request.from, to: name } };
     }
     return { move: request.address, name };
 }
@@ -886,17 +915,18 @@ export function promptCancel(request) {
 //   {kind: "go"}               Super+Return: a workspace to go to, with
 //                              or without a window focused
 //   {kind: "move", address}    Super+Shift+Return on the focused window
+//   {kind: "rename", from}     Rename workspace action on the current workspace
 //   {kind: "launch", argv, cwd, apps}  a launch from home or Ctrl+Enter
 // One prompt following another isn't the first one's Esc: each waits for
-// its own Enter or Esc, or for its window to close. A second go while one
-// waits is the same question, so it isn't asked twice.
+// its own Enter or Esc, or for its window to close. A second go or rename
+// while one waits is the same question, so it isn't asked twice.
 export const NO_PROMPTS = Object.freeze({ queue: Object.freeze([]), next: 1 });
 
 export function promptQueued(state, request) {
     if (request.address !== undefined && state.queue.some((r) => r.address === request.address)) {
         return state;
     }
-    if (request.kind === "go" && state.queue.some((r) => r.kind === "go")) {
+    if ((request.kind === "go" || request.kind === "rename") && state.queue.some((r) => r.kind === request.kind)) {
         return state;
     }
     return { queue: state.queue.concat([Object.assign({}, request, { id: state.next })]), next: state.next + 1 };

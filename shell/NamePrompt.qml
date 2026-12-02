@@ -42,21 +42,27 @@ PanelWindow {
     readonly property var window: !root.plasma && root.request && root.request.address !== undefined
         ? Compositor.windows.find(w => w.address === root.request.address) ?? null
         : null
-    readonly property string suggested: root.window
-        ? Names.shortName(root.window.title, DesktopEntries.heuristicLookup(root.window.app)?.name ?? "", PromptData.patterns)
-        : ""
+    readonly property string suggested: root.request?.kind === "rename"
+        ? (root.request.from ?? "")
+        : root.window
+            ? Names.shortName(root.window.title, DesktopEntries.heuristicLookup(root.window.app)?.name ?? "", PromptData.patterns)
+            : ""
     readonly property var names: root.plasma
         ? KWinData.desktopList.map(d => d.name)
         : Ws.workspaceOrder(Compositor.workspaces, WorkspacesData.standing).map(w => w.name)
     readonly property var rows: Names.promptRows({
         names: root.names,
         typed: field.text,
-        suggested: !root.edited
+        suggested: !root.edited,
+        kind: root.request?.kind ?? ""
     })
     readonly property string refusal: root.rows.length > 0 ? "" : Names.promptChoice({
         rows: root.rows,
         selected: root.selected,
-        typed: field.text
+        typed: field.text,
+        kind: root.request?.kind ?? "",
+        from: root.request?.from ?? "",
+        names: root.names
     }).error ?? ""
 
     function setText(text) {
@@ -70,7 +76,10 @@ PanelWindow {
         const choice = Names.promptChoice({
             rows: root.rows,
             selected: root.selected,
-            typed: field.text
+            typed: field.text,
+            kind: root.request?.kind ?? "",
+            from: root.request?.from ?? "",
+            names: root.names
         });
         if (choice.name === undefined) {
             return;
@@ -153,7 +162,7 @@ PanelWindow {
                 leftPadding: 4
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: Names.promptHeading(root.request?.kind)
+                text: Names.promptHeading(root.request?.kind, root.request?.from ?? "")
                 color: Theme.fgDim
                 font.family: Theme.font
                 font.pixelSize: 12

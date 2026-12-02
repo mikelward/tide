@@ -645,3 +645,19 @@ test("homeAppArrived and homeSweep treat spanned and case-variant home workspace
     ], "in", rules);
     assert.deepEqual(swept.move, ["0x3"]);
 });
+
+test("a rename prompt validates new names, allows case-only renames, refuses collisions, and deduplicates", () => {
+    const names = ["in", "re", "docs"];
+    assert.deepEqual(promptRows({ names, typed: "docs", kind: "rename" }), []);
+    assert.equal(promptHeading("rename", "docs"), "Rename docs to");
+    assert.equal(promptHeading("rename"), "Rename this workspace to");
+    assert.deepEqual(promptChoice({ rows: [], selected: 0, typed: " notes ", kind: "rename", from: "docs", names }), { name: "notes" });
+    assert.deepEqual(promptChoice({ rows: [], selected: 0, typed: "Docs", kind: "rename", from: "docs", names }), { name: "Docs" });
+    assert.deepEqual(promptChoice({ rows: [], selected: 0, typed: "docs", kind: "rename", from: "docs", names }), { name: "docs", unchanged: true });
+    assert.match(promptChoice({ rows: [], selected: 0, typed: "RE", kind: "rename", from: "docs", names }).error, /re already exists/);
+    assert.match(promptChoice({ rows: [], selected: 0, typed: "bad@ws", kind: "rename", from: "docs", names }).error, /can't have/);
+    assert.deepEqual(promptAnswer({ kind: "rename", from: "docs" }, "notes"), { rename: { from: "docs", to: "notes" } });
+    assert.deepEqual(promptCancel({ kind: "rename", from: "docs" }), {});
+    const q = promptQueued(NO_PROMPTS, { kind: "rename", from: "docs" });
+    assert.equal(promptQueued(q, { kind: "rename", from: "re" }).queue.length, 1);
+});
