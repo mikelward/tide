@@ -334,7 +334,18 @@ Singleton {
         }
     }
 
-    Component.onCompleted: root.readMade()
+    Component.onCompleted: {
+        if (root.tidewm) {
+            // On a QML reload, Quickshell's I3 singleton stays connected and
+            // doesn't re-run its initial GET_WORKSPACES; refresh if it's
+            // already populated (on cold start its onConnected does it).
+            if (I3.monitors.values.length > 0 || I3.workspaces.values.length > 0) {
+                I3.refreshWorkspaces();
+            }
+            return;
+        }
+        root.readMade();
+    }
 
     Process {
         id: madeReader
@@ -394,18 +405,15 @@ Singleton {
         target: root.tidewm ? I3 : null
 
         function onRawEvent(event) {
+            if (Comp.tidewmNeedsRefresh(event.type, event.data, root.tidewmListed)) {
+                I3.refreshWorkspaces();
+            }
             if (event.type !== "workspace") {
                 return;
             }
             const ws = Comp.tidewmWorkspaceEvent(event.data);
             if (ws === null) {
                 return;
-            }
-            // The I3 module looks a renamed workspace up by its new name,
-            // which it doesn't have yet, so it keeps the old one until it
-            // asks for the list again.
-            if (ws.type === "renamed") {
-                I3.refreshWorkspaces();
             }
             root.workspaceEvent(ws);
         }

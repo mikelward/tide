@@ -92,6 +92,45 @@ export function tidewmWorkspaceEvent(data) {
     return { type, id: ws.id, name: ws.name };
 }
 
+// Whether a tidewm/tidesway IPC event should ask Quickshell's I3 module
+// for GET_WORKSPACES again. Quickshell's I3 module:
+// - looks a renamed workspace up by its new name, which it doesn't have yet;
+// - refreshes only monitors on an output event, not workspaces;
+// - doesn't insert a workspace missing from its list on focus, urgent or
+//   move events.
+export function tidewmNeedsRefresh(type, data, listed) {
+    let event = data;
+    if (typeof data === "string") {
+        try {
+            event = JSON.parse(data);
+        } catch (e) {
+            // Malformed IPC payloads can't say what changed; leave the list as it is.
+            console.debug(`tide: ignoring unparseable tidewm ${type} event (${e.message})`);
+            return false;
+        }
+    }
+    if (!event || typeof event !== "object") {
+        return false;
+    }
+    if (type === "output") {
+        return event.change !== "focus";
+    }
+    if (type !== "workspace") {
+        return false;
+    }
+    if (event.change === "rename") {
+        return true;
+    }
+    if (event.change !== "focus" && event.change !== "urgent" && event.change !== "move") {
+        return false;
+    }
+    const name = event.current?.name;
+    if (typeof name !== "string" || name === "") {
+        return false;
+    }
+    return !Array.from(listed ?? []).some(w => w?.name === name);
+}
+
 // A name as tidewm's commands take it, or null for one they can't: tidewm
 // reads the rest of a command as the name, as written, or a name in
 // double quotes, as sway does, which one with a `;` needs, since a `;`
