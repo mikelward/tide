@@ -399,10 +399,17 @@ PanelWindow {
         }
         // One workspace's own settings, as the Workspaces page sets them:
         // `qs -c tide ipc call settings setWorkspaceAskForName re true`,
-        // and `... addPinnedApp in gmail` or `... removePinnedApp in
-        // gmail`. Each answers why not, or "".
+        // `... addStartApp mu youtube-music`, `... removeStartApp mu
+        // youtube-music`, and `... addPinnedApp in gmail` or `...
+        // removePinnedApp in gmail`. Each answers why not, or "".
         function setWorkspaceAskForName(name: string, on: bool): string {
             return WorkspacesData.setAskForName(name, on);
+        }
+        function addStartApp(name: string, item: string): string {
+            return WorkspacesData.addStartApp(name, item);
+        }
+        function removeStartApp(name: string, item: string): string {
+            return WorkspacesData.removeStartApp(name, undefined, item);
         }
         function addPinnedApp(name: string, item: string): string {
             return WorkspacesData.addPinned(name, item);
@@ -4633,7 +4640,7 @@ PanelWindow {
                         }
 
                         Repeater {
-                            model: WorkspacesData.standing
+                            model: WsPage.workspaceSections(WorkspacesData.settings)
 
                             Column {
                                 id: wsOwn
@@ -4683,6 +4690,110 @@ PanelWindow {
 
                                         TapHandler {
                                             onTapped: workspacesPage.changed(WorkspacesData.setAskForName(wsOwn.modelData, !wsOwn.setting.askForName))
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    leftPadding: 10
+                                    topPadding: 4
+                                    text: WsPage.START_LABEL
+                                    color: Theme.fgDim
+                                    font.family: Theme.font
+                                    font.pixelSize: 12
+                                }
+
+                                Repeater {
+                                    model: wsOwn.setting.startApps
+
+                                    Item {
+                                        id: startAppItem
+
+                                        required property var modelData
+                                        required property int index
+
+                                        width: wsOwn.width
+                                        implicitHeight: 32
+
+                                        Text {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 10
+                                            anchors.right: startAppBin.left
+                                            anchors.rightMargin: 6
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            elide: Text.ElideRight
+                                            textFormat: Text.PlainText
+                                            text: startAppItem.modelData
+                                            color: Theme.fg
+                                            font.family: Theme.font
+                                            font.pixelSize: 13
+                                        }
+
+                                        Row {
+                                            id: startAppBin
+
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 6
+                                            anchors.verticalCenter: parent.verticalCenter
+
+                                            StepButton {
+                                                name: "edit-delete-symbolic"
+                                                value: 0
+                                                next: 1
+                                                onActivated: workspacesPage.changed(WorkspacesData.removeStartApp(wsOwn.modelData, startAppItem.index, startAppItem.modelData))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item {
+                                    width: wsOwn.width
+                                    implicitHeight: 32
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 6
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        height: 26
+                                        radius: 6
+                                        color: Theme.surface2
+                                        border.width: newStartApp.activeFocus ? 1 : 0
+                                        border.color: Theme.accent
+
+                                        TextInput {
+                                            id: newStartApp
+
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            clip: true
+                                            color: Theme.fg
+                                            font.family: Theme.font
+                                            font.pixelSize: 13
+                                            onAccepted: {
+                                                const error = WorkspacesData.addStartApp(wsOwn.modelData, text);
+                                                workspacesPage.changed(error);
+                                                if (error === "") {
+                                                    text = "";
+                                                    keys.forceActiveFocus();
+                                                }
+                                            }
+                                            Keys.onEscapePressed: {
+                                                text = "";
+                                                keys.forceActiveFocus();
+                                            }
+
+                                            Text {
+                                                visible: newStartApp.text === "" && !newStartApp.activeFocus
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: WsPage.START_HINT
+                                                color: Theme.fgFaint
+                                                font.family: Theme.font
+                                                font.pixelSize: 13
+                                            }
                                         }
                                     }
                                 }

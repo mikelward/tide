@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    editedList, editedWorkspace, itemNote, movedItem, openAdHoc, renamedStanding, withAskForName, withItem, withoutItem, withoutPinned, withPinned,
-    workspaceHeading,
+    editedList, editedWorkspace, itemNote, movedItem, openAdHoc, renamedStanding, withAskForName, withItem, withoutItem,
+    withoutPinned, withoutStartApp, withPinned, withStartApp, workspaceHeading, workspaceSections,
 } from "./workspacepage.mjs";
 import { loadWorkspaceSettings, workspaceSetting } from "./workspacenames.mjs";
 
@@ -19,7 +19,7 @@ test("moving a workspace first makes it home", () => {
     const r = editedList(SHARED, null, "standing", l => movedItem(l, 2, "oc", -2));
     assert.deepEqual(r.list, ["oc", "in", "re", "me"]);
     assert.equal(itemNote("standing", 0), "home");
-    assert.equal(itemNote("inApps", 0), "");
+    assert.equal(itemNote("namePatterns", 0), "");
 });
 
 test("a list the files wouldn't take is refused, saying why", () => {
@@ -28,25 +28,25 @@ test("a list the files wouldn't take is refused, saying why", () => {
     assert.match(editedList('{"standing": ["in"]}', null, "standing", l => withoutItem(l, 0, "in")).error, /standing must name at least one workspace/);
     assert.match(editedList(SHARED, null, "namePatterns", l => withItem(l, "[A-Z]+")).error, /has no capture group/);
     assert.match(editedList(SHARED, null, "namePatterns", l => withItem(l, "(")).error, /doesn't compile/);
-    assert.match(editedList(SHARED, null, "inApps", l => withItem(l, "  ")).error, /type something/);
+    assert.match(editedList(SHARED, null, "standing", l => withItem(l, "  ")).error, /type something/);
 });
 
-test("a pattern with a capture group is added, and home's apps take a site", () => {
+test("a pattern with a capture group is added", () => {
     assert.deepEqual(editedList(SHARED, null, "namePatterns", l => withItem(l, "\\b([A-Z]+-[0-9]+)\\b")).list, ["\\b([A-Z]+-[0-9]+)\\b"]);
-    assert.deepEqual(editedList(SHARED, null, "inApps", l => withItem(l, "calendar.google.com")).list, ["mail.google.com", "calendar.google.com"]);
 });
 
 test("a change names its entry by place and text, so a hand edit since is refused", () => {
     assert.match(editedList(SHARED, null, "standing", l => withoutItem(l, 0, "re")).error, /entry 1 isn't re/);
-    assert.match(editedList(SHARED, null, "inApps", l => withoutItem(l, undefined, "x")).error, /x isn't listed/);
+    assert.match(editedList(SHARED, null, "standing", l => withoutItem(l, undefined, "x")).error, /x isn't listed/);
 });
 
 test("a file that doesn't load, or a list that isn't the page's, changes nothing", () => {
-    assert.match(editedList(SHARED, "{", "inApps", l => ({ list: l })).error, /^workspaces\.local\.json: /);
+    assert.match(editedList(SHARED, "{", "standing", l => ({ list: l })).error, /^workspaces\.local\.json: /);
     assert.match(editedList(SHARED, null, "muted", l => ({ list: l })).error, /muted isn't one of the page's lists/);
+    assert.match(editedList(SHARED, null, "inApps", l => ({ list: l })).error, /inApps isn't one of the page's lists/);
 });
 
-test("a workspace's switch and pinned apps go to the local file, the settings in effect copied first", () => {
+test("a workspace's switch, start apps and pinned apps go to the local file, the settings in effect copied first", () => {
     const r = editedWorkspace(SHARED, '{"muted": ["slack"]}', "re", w => withAskForName(w, true));
     assert.deepEqual(JSON.parse(r.text), {
         muted: ["slack"],
@@ -63,6 +63,19 @@ test("a workspace's switch and pinned apps go to the local file, the settings in
     assert.match(editedWorkspace(SHARED, pinned.text, "in", w => withPinned(w, "Gmail")).error, /Gmail is already in the list/);
     assert.deepEqual(editedWorkspace(SHARED, pinned.text, "in", w => withoutPinned(w, 0, "gmail")).setting.pinnedApps, []);
     assert.match(editedWorkspace(SHARED, pinned.text, "in", w => withoutPinned(w, 0, "x")).error, /entry 1 isn't x/);
+    // Adding a startApp on home carries over legacy inApps; removing the last writes startApps: [] to override inApps.
+    const startedHome = editedWorkspace(SHARED, off.text, "in", w => withStartApp(w, " calendar.google.com "));
+    assert.deepEqual(startedHome.setting.startApps, ["mail.google.com", "calendar.google.com"]);
+    const clearedHome1 = editedWorkspace(SHARED, startedHome.text, "in", w => withoutStartApp(w, 0, "mail.google.com"));
+    const clearedHome2 = editedWorkspace(SHARED, clearedHome1.text, "in", w => withoutStartApp(w, 0, "calendar.google.com"));
+    assert.deepEqual(clearedHome2.setting.startApps, []);
+    assert.deepEqual(workspaceSetting(loadWorkspaceSettings(SHARED, clearedHome2.text).settings, "in").startApps, []);
+    // Adding a startApp on any other workspace (e.g. mu) persists startApps there and refuses cross-workspace duplicates.
+    const mu = editedWorkspace(SHARED, startedHome.text, "mu", w => withStartApp(w, "youtube-music"));
+    assert.deepEqual(mu.setting.startApps, ["youtube-music"]);
+    assert.match(editedWorkspace(SHARED, mu.text, "re", w => withStartApp(w, "Youtube-Music")).error, /Youtube-Music is already on mu/);
+    assert.match(editedWorkspace(SHARED, mu.text, "re", w => withStartApp(w, "youtube-music.desktop")).error, /youtube-music\.desktop is already on mu/);
+    assert.deepEqual(workspaceSections(loadWorkspaceSettings(SHARED, mu.text).settings), ["in", "re", "oc", "me", "mu"]);
     assert.match(editedWorkspace(SHARED, "{", "in", w => withAskForName(w, true)).error, /workspaces.local.json/);
     assert.match(editedWorkspace(SHARED, null, "a@b", w => withAskForName(w, true)).error, /workspaceSettings: "a@b"/);
     assert.equal(workspaceHeading("in", 0), "in · home");

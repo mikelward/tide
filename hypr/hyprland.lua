@@ -3172,7 +3172,7 @@ local DEFAULT_HOME = "in"
 local MAX_HOME_APPS = 64
 
 local function read_tide_workspaces()
-    local none = { home = DEFAULT_HOME, standing = { DEFAULT_HOME }, in_apps = {}, pinned = {} }
+    local none = { home = DEFAULT_HOME, standing = { DEFAULT_HOME }, in_apps = {}, workspace_apps = {}, pinned = {} }
     local path = config_home .. "/hypr/tide-workspaces.lua"
     local text = read_optional(path, "tide-workspaces.lua", 64 * 1024)
     if not text then
@@ -3194,7 +3194,7 @@ local function read_tide_workspaces()
         return wrong("expected a table, not " .. type(value))
     end
     for k in pairs(value) do
-        if k ~= "home" and k ~= "standing" and k ~= "in_apps" and k ~= "ask_for_name" and k ~= "pinned" then
+        if k ~= "home" and k ~= "standing" and k ~= "in_apps" and k ~= "workspace_apps" and k ~= "ask_for_name" and k ~= "pinned" then
             return wrong("unknown setting " .. tostring(k))
         end
     end
@@ -3218,6 +3218,50 @@ local function read_tide_workspaces()
             return wrong("in_apps should list patterns, with no gaps; " .. i .. " is " .. tostring(apps[i]))
         end
     end
+    -- Per-workspace app rules: { { workspace = "mu", patterns = { "RE2", ... } }, ... }.
+    -- A file from before workspace_apps uses in_apps for home.
+    local ws_apps = {}
+    if value.workspace_apps ~= nil then
+        if type(value.workspace_apps) ~= "table" then
+            return wrong("workspace_apps should be a list of workspaces' app rules, not " .. type(value.workspace_apps))
+        end
+        local total = 0
+        local groups = 0
+        for _ in pairs(value.workspace_apps) do
+            groups = groups + 1
+        end
+        for i = 1, groups do
+            local entry = value.workspace_apps[i]
+            if type(entry) ~= "table" then
+                return wrong("workspace_apps entry " .. i .. " should be a table, not " .. type(entry))
+            end
+            if type(entry.workspace) ~= "string" or not entry.workspace:find("%S") or entry.workspace:find("[\r\n]") then
+                return wrong("workspace_apps entry " .. i .. " needs a workspace name, not " .. tostring(entry.workspace))
+            end
+            local pats = entry.patterns
+            if type(pats) ~= "table" then
+                return wrong("workspace_apps entry " .. i .. "'s patterns should be a list, not " .. type(pats))
+            end
+            local pcount = 0
+            for _ in pairs(pats) do
+                pcount = pcount + 1
+            end
+            for j = 1, pcount do
+                if type(pats[j]) ~= "string" or pats[j] == "" then
+                    return wrong("workspace_apps entry " .. i .. "'s patterns should have no gaps; " .. j .. " is " .. tostring(pats[j]))
+                end
+                total = total + 1
+                if total > MAX_HOME_APPS then
+                    return wrong("workspace_apps lists more than " .. MAX_HOME_APPS .. " patterns")
+                end
+                ws_apps[#ws_apps + 1] = { workspace = entry.workspace, pattern = pats[j] }
+            end
+        end
+    else
+        for i = 1, count do
+            ws_apps[#ws_apps + 1] = { workspace = name, pattern = apps[i] }
+        end
+    end
     -- A file from before the shell wrote standing workspaces names home
     -- alone.
     local standing = value.standing or { name }
@@ -3236,7 +3280,7 @@ local function read_tide_workspaces()
     if value.pinned ~= nil and type(value.pinned) ~= "table" then
         return wrong("pinned should be a list of workspaces' pinned apps, not " .. type(value.pinned))
     end
-    return { home = name, standing = standing, in_apps = apps, pinned = value.pinned or {} }
+    return { home = name, standing = standing, in_apps = apps, workspace_apps = ws_apps, pinned = value.pinned or {} }
 end
 
 -- home: its name; rule: the handle hl.workspace_rule gave for it, to turn
@@ -3277,12 +3321,13 @@ local function apply_tide_workspaces()
     local monitor = before.monitor or first_monitor()
     local rule = hl.workspace_rule({ workspace = "name:" .. ws.home, persistent = true, default = true, monitor = monitor })
     local made = before.made or {}
-    local target = "name:" .. ws.home .. " silent"
-    for i, pattern in ipairs(ws.in_apps) do
+    local pairs_list = ws.workspace_apps or {}
+    for i, item in ipairs(pairs_list) do
         local name = "tide-home-app-" .. i
+        local target = "name:" .. item.workspace .. " silent"
         local rule_def = {
             name = name,
-            match = { class = pattern },
+            match = { class = item.pattern },
         }
         if made[name] ~= target then
             rule_def.workspace = target
@@ -3290,10 +3335,10 @@ local function apply_tide_workspaces()
         end
         hl.window_rule(rule_def)
     end
-    for i = #ws.in_apps + 1, before.apps do
+    for i = #pairs_list + 1, before.apps do
         hl.window_rule({ name = "tide-home-app-" .. i, enabled = false, match = { class = "^$" } })
     end
-    tide_workspaces = { home = ws.home, standing = ws.standing, rule = rule, monitor = monitor, apps = #ws.in_apps, made = made }
+    tide_workspaces = { home = ws.home, standing = ws.standing, rule = rule, monitor = monitor, apps = #pairs_list, made = made }
     if pinned then
         local ok, err = pcall(pinned.set, ws.pinned)
         if not ok then

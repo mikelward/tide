@@ -51,7 +51,7 @@ uses these words for all of them.
 | Term | Meaning |
 |---|---|
 | **Workspace** | A named set of windows, shown on every monitor at once (§6.5). Workspaces have names, not numbers. |
-| **Home** | The first standing workspace, `in` by default. Home's apps, such as mail and chat, open there, and a new window that opens there asks which workspace it's for (§6.5). |
+| **Home** | The first standing workspace, `in` by default. Any workspace can list apps that start and open there (`startApps`, §6.5); `conf` sets `askForName` on home so a new window there asks which workspace it's for (§6.5). |
 | **Standing workspace** | One of the names in the `standing` list, `in`, `re`, `oc` and `me` by default. They're always listed on the bar and the switcher, even before they're made (§6.5). |
 | **Part** | One monitor's share of a workspace, with its own windows, layout, `mfact` and master count (§6.5, Monitors). |
 | **Monitor** | A screen. tide for Chrome and tide for macOS say "display", as chromeOS and macOS do. |
@@ -75,7 +75,7 @@ names in brackets.
 | Setting | tide for Linux | tidewm | tide-kde | tide for Chrome | tide for macOS |
 |---|---|---|---|---|---|
 | Standing workspaces | `standing` | none: the shell keeps home (§5.3) | `standing` | `standing` | `standing` (`workspaces`) |
-| Home's apps | `inApps` | none: the shell sends them home (§5.3) | none | `homeApps` | `inApps` (`home_apps`) |
+| Workspace's apps | `workspaceSettings`' `startApps` (`inApps` fallback for home) | none: the shell sends them to their workspace (§5.3) | none | `workspaceSettings`' `startApps` (`homeApps` fallback for home) | `workspaceSettings`' `startApps` (`inApps` / `home_apps` fallback for home) |
 | Pinned apps | `workspaceSettings`' `pinnedApps` | `keep_open`, per window | none: a KWin script can't take an app's keys | `workspaceSettings`' `pinnedApps` | `workspaceSettings`' `pinnedApps` (`workspace_settings`) |
 | Single-window rule | `single`, a list of `{minAspect, width}` | `single_window MIN_ASPECT WIDTH` lines | `single`, as `2.1:0.8, 3.2:0.6` | `singleRules`, a list of `{minAspect, width}` | `single` |
 | Layout a part starts in | `defaultMode` | `default_layout` | `normalMode`, `ultrawideMode` | `defaultMode` | `defaultMode` |
@@ -1931,11 +1931,14 @@ in how long they last and what stays visible:
   action renames the current workspace (standing or ad-hoc, on Hyprland,
   tidewm/tidesway, or Plasma) through the name prompt, refusing invalid or
   colliding names while allowing case-only renames.
-- A list of apps lives there, set in `workspaces.json` (`inApps`, §16).
-  `conf`'s shared list is `scripts`' launchers for mail, chat, calendar
-  and music: `gmail`, `google-chat`, `google-calendar`, `youtube-music`.
+- Any workspace can list apps that start and open there, in
+  `workspaceSettings`' `startApps` (§16). Top-level `inApps` stays as a
+  fallback for home when home's own `startApps` isn't set (excluding any
+  app another workspace's `startApps` claims). `conf`'s shared config sets
+  home's `askForName` and lists `scripts`' launchers for mail, chat,
+  calendar and music.
   - **A program** is a bare word, such as `google-calendar` or
-    `thunderbird`. Home starts it at login (below). Its windows are those
+    `thunderbird`. tide starts it at login (below). Its windows are those
     of the classes its launch's grant finds (§14.3), through
     `tide app-classes`: its own name, its desktop entries' classes, and,
     for a launcher script that runs `chrome --app=URL`, that site's
@@ -1951,51 +1954,58 @@ in how long they last and what stays visible:
     host, such as `calendar.google.com`, is tried as a site too, as it
     always was, so `org.gnome.Calendar` is also a site no `--app` window
     has. It starts nothing, since which it is can't be told.
-  - **At login** the shell starts home's programs and web addresses, in
-    order, at once and alongside Start at login's own list (§16): neither
-    waits for the other, nor for the shell to look up home's classes.
-    It starts them as that list starts its commands: in the background,
-    so none takes focus, and a program only if it isn't running already.
-    A web address starts whatever runs, since Chrome is usually running,
-    so a Chrome that reopened the window itself shows two. A command in
-    Start at login's list that is one of home's programs starts once,
-    with home's.
+  - **At login** the shell starts each workspace's programs and web
+    addresses (in standing order, then any extra `workspaceSettings`
+    entries), at once and alongside Start at login's own list (§16):
+    neither waits for the other, nor for the shell to look up their
+    classes. It starts them as that list starts its commands: in the
+    background, so none takes focus, and a program only if it isn't
+    running already. A web address starts whatever runs, since Chrome is
+    usually running, so a Chrome that reopened the window itself shows
+    two. A command in Start at login's list that is one of those programs
+    starts once, with them.
   - A window can open before a rule covers it: a launcher script's class
     is only known once its lookup ends. So the shell notes each window
     that opens while the rules Hyprland has don't cover its class. After
-    every apply that succeeds, it sends home, without following, each
-    noted window that the new rules cover and that's on another
-    workspace (not a special one, such as a minimized window's).
+    every apply that succeeds, it sends, without following, each noted
+    window that the new rules cover to its configured workspace when it's
+    on another workspace (not a special one, such as a minimized
+    window's).
     - A window is sent at most once, and one that opened under a rule
-      is never sent, so a window you move out of home stays out.
+      is never sent, so a window you move out of its workspace stays out.
     - What counts is the rules Hyprland took, not the lookups, so no
       order of lookup and apply can leave a window behind.
-    - A grant on home (`tide launch --workspace`) would place each window
-      as it opens, but a grant gives the window focus, which nothing
-      Start at login opens may take, and a launcher script's or web
-      address's window has no class to grant until it's looked up.
+    - A grant on a workspace (`tide launch --workspace`) would place each
+      window as it opens, but a grant gives the window focus, which
+      nothing Start at login opens may take, and a launcher script's or
+      web address's window has no class to grant until it's looked up.
   - `tide web-app URL` opens the window as `scripts`' launchers do,
     `chrome --app=URL`, with no profile flags. It runs `scripts`'
     `chrome` when that's on `PATH`, else `google-chrome`, else
     `google-chrome-beta`, so it works without `scripts`. With no Chrome
     it fails, and Start at login's notification names it.
-  - Their windows always open on home, by a window rule that sends them
-    there without switching. One you launched takes focus there and the
-    view follows; any other opens unfocused and marked (§14.1).
+  - Their windows always open on their configured workspace, by a window
+    rule that sends them there without switching (`workspace_apps` in
+    `tide-workspaces.lua`; on tidewm, the shell moves them as they open).
+    One you launched takes focus there and the view follows; any other
+    opens unfocused and marked (§14.1).
 - Home isn't kept for those apps. Any window can be moved there with
   `Super+Shift+Return`, a new window on home can stay there, and a launch
   can open there: the name prompt offers home to all of them (below).
-  So a home app you closed can be opened again elsewhere and moved back.
-- A window of a home app can be moved out with `Super+Shift+Return`.
+  So an auto-started app you closed can be opened again elsewhere and
+  moved back.
+- A window of an auto-started app can be moved out with
+  `Super+Shift+Return`.
 - `Super+Home` goes to home, and `Super+Tab` flips between home and the
   last other workspace you used (§6.6).
 
 **Each workspace's own settings.** `workspaces.json`'s
-`workspaceSettings` (§16) sets two things per workspace, by name:
+`workspaceSettings` (§16) sets three things per workspace, by name:
 
 ```json
 "workspaceSettings": {
-  "in": { "askForName": true, "pinnedApps": ["gmail", "google-chat", "google-calendar"] }
+  "in": { "askForName": true, "startApps": ["gmail", "google-chat", "google-calendar"], "pinnedApps": ["gmail", "google-chat", "google-calendar"] },
+  "mu": { "startApps": ["youtube-music"] }
 }
 ```
 
@@ -2004,27 +2014,35 @@ in how long they last and what stays visible:
 - **`askForName`** says whether a new window there asks for a workspace
   (below), and whether a launch from there does. The settings page calls
   it "New windows ask for a workspace".
+- **`startApps`** lists the apps that start at login and open on that
+  workspace. Each entry is a program, a web address, a class or a site,
+  matched as above. An app can appear in at most one workspace's
+  `startApps`. For home, an unset `startApps` falls back to top-level
+  `inApps` (excluding apps claimed by another workspace); an explicit
+  `startApps` (including `[]`) overrides `inApps`.
 - **`pinnedApps`** lists the apps whose windows stay open there. Each entry
-  is as `inApps` has them: a program, a web address, a class or a site,
+  is as `startApps` has them: a program, a web address, a class or a site,
   matched to windows the same way, through the same lookups.
-- Both are optional. A workspace it doesn't list, or a field it leaves
-  out, doesn't ask and pins nothing.
+- All three are optional. A workspace it doesn't list, or a field it leaves
+  out, doesn't ask, starts nothing (except home's `inApps` fallback) and
+  pins nothing.
 - With no `workspaceSettings` in either file, no workspace asks and
   nothing is pinned. Home used to ask by default. A prompt for every new
   window got in the way, so now it's off until you turn it on.
 - A key that isn't a workspace's name (§6.5's rules, no space around it),
-  one named twice ignoring case, a field that isn't one of the two, an
-  `askForName` that isn't `true` or `false`, or a `pinnedApps` that isn't a
-  list of text, is an error at load naming it. The last good settings
-  stay.
-- tide for macOS reads the same key from the same file.
+  one named twice ignoring case, a field that isn't one of the three, an
+  `askForName` that isn't `true` or `false`, a `startApps` or `pinnedApps`
+  that isn't a list of text, or an app listed in two workspaces'
+  `startApps`, is an error at load naming it. The last good settings stay.
+- tide for macOS and tide for Chrome read the same key.
 
 **A new window on a workspace that asks goes to a workspace.**
 
 - When any other app's window opens on a workspace whose `askForName` is
   on, including a link a browser opens as a new window,
-  tide opens the name prompt for it. A home app's window never asks: it
-  goes home by its rule, wherever you are.
+  tide opens the name prompt for it. An app in any workspace's
+  `startApps` (or home's `inApps`) never asks: it goes to its workspace
+  by its rule, wherever you are.
   - This holds only for a window that would take focus anyway (§14.1): one
     you launched, or a new window from the app you're in. The prompt holds
     the keyboard, so a background app's window must not open one under
@@ -5960,7 +5978,7 @@ tide's own, and links out for the rest:
 | Power | the battery, the power profile, and what closing the lid does |
 | **Windows** | |
 | Layouts | where ultrawide begins, the default layout for it and for other monitors, `mfact`, master count, the width of a lone window for each aspect, and where new windows go (§6.1) |
-| Workspaces | the standing workspaces, home first; the apps that live on home; the patterns that name a workspace from a window's title; and each standing workspace's ask-for-a-name switch and pinned apps (§6.5) |
+| Workspaces | the standing workspaces, home first; the patterns that name a workspace from a window's title; and each workspace's ask-for-a-name switch, auto-started apps (`startApps`) and pinned apps (§6.5) |
 | Floating | the rules that float a window by its class and title, and the floating windows no rule covers yet (§6.4) |
 | Borders | which windows cast a shadow and how far, the border's width, and rounded corners (§6.2) |
 | **General** | |
@@ -6406,31 +6424,33 @@ settings NAME ARGS...`; most answer why not, or an empty string.
   - `standing` is the list of standing workspaces, the first being home.
     It's `in`, `re`, `oc` and `me` by default. An empty one, or one that
     names a workspace twice, is an error at load naming it.
-  - `inApps` is the list of apps that live on home: programs and web
-    addresses, which start there at login, and window classes (§6.5).
-    `conf`'s shared file lists `scripts`' launchers for mail, chat,
-    calendar and music. The page's field asks for a program or web
-    address, such as `gmail`.
+  - `inApps` is the legacy list of apps that live on home: kept as a
+    fallback for home when home's `workspaceSettings` entry doesn't set
+    `startApps` (excluding any app another workspace's `startApps`
+    claims).
   - `namePatterns` is the list of title patterns, tried in order.
   - `muted` is the list of muted apps and sites (§9, *Muted apps*): app
     IDs, or `site:HOST`, empty by default. A bad entry is an error at load
     naming it, and the rest of the list still applies, unlike the other
     settings here. tide for macOS reads the same key.
-  - `workspaceSettings` is each workspace's `askForName` and `pinnedApps`
-    (§6.5). With neither file setting it, no workspace asks for a name and
-    nothing is pinned. `conf`'s shared file pins mail, chat and calendar on
-    `in`, and turns on its `askForName`.
+  - `workspaceSettings` is each workspace's `askForName`, `startApps` and
+    `pinnedApps` (§6.5). With neither file setting it, no workspace asks
+    for a name, starts apps (except home's legacy `inApps`) or pins apps.
+    `conf`'s shared file turns on `in`'s `askForName` and pins mail, chat
+    and calendar there.
   - The lists are lists, so a `.local` file's replaces the shared one whole
     (§16.1). So does a `.local` file's `workspaceSettings`, an object, so a
     machine's is exactly what it says.
   - A pattern that doesn't compile or has no capture group is refused
     (§16.1).
-  - The page lists `standing`, `inApps` and `namePatterns`, as the files
-    in effect have them; `muted` is on the Notifications page.
-  - Below them, each standing workspace has a section of its own, home's
-    marked: a "New windows ask for a workspace" switch, its
-    `askForName`, and its pinned apps, a list with a bin per entry and a
-    field that asks for a program or web address, such as `gmail`.
+  - The page lists `standing` and `namePatterns`, as the files in effect
+    have them; `muted` is on the Notifications page.
+  - Below them, each standing workspace (and any extra workspace in
+    `workspaceSettings`) has a section of its own, home's marked: a "New
+    windows ask for a workspace" switch (`askForName`), its auto-started
+    apps ("Start here", `startApps`), and its pinned apps (`pinnedApps`),
+    each a list with a bin per entry and a field that asks for a program
+    or web address, such as `gmail`.
     - The first change copies the `workspaceSettings` in effect into the
       `.local` file, as a list's first change does, so changing one
       workspace leaves the others as they were.
@@ -6441,13 +6461,15 @@ settings NAME ARGS...`; most answer why not, or an empty string.
   - An entry typed at a list's foot is added with Enter. One listed already,
     ignoring case, or one the files wouldn't take is refused, and the page
     says why: a name with quotes, a pattern that doesn't compile or has no
-    capture group. So is taking out the last standing workspace.
-  - It writes `tide-workspaces.lua` (§16.1), whose home and rules tide's
-    Hyprland config applies.
+    capture group, or a `startApps` entry already on another workspace. So
+    is taking out the last standing workspace.
+  - It writes `tide-workspaces.lua` (§16.1), whose home and `workspace_apps`
+    rules tide's Hyprland config applies.
   - Over IPC, `addWorkspaceItem KEY ITEM`, `moveWorkspaceItem KEY ITEM
     STEP` and `removeWorkspaceItem KEY ITEM` do what the page does, and so
-    do `setWorkspaceAskForName NAME true|false`, `addPinnedApp NAME ITEM`
-    and `removePinnedApp NAME ITEM`.
+    do `setWorkspaceAskForName NAME true|false`, `addStartApp NAME ITEM`,
+    `removeStartApp NAME ITEM`, `addPinnedApp NAME ITEM` and
+    `removePinnedApp NAME ITEM`.
 
 - **Floating** lists the rules that float a window (§6.4), in
   `floating.json` and `floating.local.json` (`rules`).
@@ -6951,9 +6973,10 @@ settings NAME ARGS...`; most answer why not, or an empty string.
     from home (§6.5). So nothing it opens takes focus: its windows open
     where Hyprland's rules put them, unfocused and marked, as any window
     you didn't ask for (§14.1).
-  - Home's apps start first, from `inApps` (§6.5), so they need no entry
-    here; one listed here as well starts once. A home app's window goes
-    to home by `inApps`' window rule.
+  - Each workspace's `startApps` (and home's legacy `inApps`, §6.5) start
+    first, so they need no entry here; one listed here as well starts
+    once. Each app's window goes to its configured workspace by its window
+    rule (`workspace_apps`).
   - `--unless-running` skips a command whose program, past wrappers
     (`env`, `nohup`), a process of yours is already running, as `pgrep -x`
     matches it on its first 15 characters. That catches a daemon or an app

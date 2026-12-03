@@ -1587,22 +1587,25 @@ written_settings() {
             exit 1
             ;;
     esac
-    # Each workspace's own settings (SPEC.md §6.5): re's switch turned on
-    # and gmail pinned on in, in workspaces.local.json, home not asking as
-    # it didn't with no workspaceSettings, and both in the file conf reads.
+    # Each workspace's own settings (SPEC.md §6.5): re's switch turned on,
+    # youtube-music starting on re, and gmail pinned on in, in
+    # workspaces.local.json, home not asking as it didn't with no
+    # workspaceSettings, and all in the file conf reads.
     ipc call settings setWorkspaceAskForName re true >/dev/null || exit 1
     ipc call settings addPinnedApp in gmail >/dev/null || exit 1
+    ipc call settings addStartApp re youtube-music >/dev/null || exit 1
     if ! python3 -c 'import json, sys
 s = json.load(open(sys.argv[1]))["workspaceSettings"]
-assert s == {"in": {"askForName": False, "pinnedApps": ["gmail"]}, "re": {"askForName": True, "pinnedApps": []}}, s' "$workspaces_local"; then
-        echo "FAIL: the Workspaces page should turn on re's askForName and pin gmail on in, in $workspaces_local as it answers; it has: $(cat "$workspaces_local" 2>&1)" >&2
+assert s == {"in": {"askForName": False, "pinnedApps": ["gmail"]}, "re": {"askForName": True, "startApps": ["youtube-music"], "pinnedApps": []}}, s' "$workspaces_local"; then
+        echo "FAIL: the Workspaces page should turn on re's askForName, start youtube-music on re and pin gmail on in, in $workspaces_local as it answers; it has: $(cat "$workspaces_local" 2>&1)" >&2
         exit 1
     fi
     # conf's file is written once any apply before it has ended.
     i=0
     until sed -n '/^    ask_for_name = {$/,/^    },$/p' "$workspaces_conf" 2>/dev/null | grep -qxF '        "re",' &&
+        sed -n '/^    workspace_apps = {$/,/^    },$/p' "$workspaces_conf" 2>/dev/null | grep -qxF '            workspace = "re",' &&
         grep -qxF '            workspace = "in",' "$workspaces_conf"; do
-        if waited "the shell didn't write re's askForName and in's pinned gmail to $workspaces_conf: $(cat "$workspaces_conf" 2>&1)" "$i"; then
+        if waited "the shell didn't write re's askForName, re's startApps and in's pinned gmail to $workspaces_conf: $(cat "$workspaces_conf" 2>&1)" "$i"; then
             exit 1
         fi
         sleep 0.1
@@ -1613,6 +1616,14 @@ assert s == {"in": {"askForName": False, "pinnedApps": ["gmail"]}, "re": {"askFo
         *"is already in the list"*) ;;
         *)
             echo "FAIL: the Workspaces page should refuse pinning gmail on in twice, saying why; it answered: $_refused" >&2
+            exit 1
+            ;;
+    esac
+    _refused=$(ipc call settings addStartApp in youtube-music) || exit 1
+    case "$_refused" in
+        *'already on re'*) ;;
+        *)
+            echo "FAIL: the Workspaces page should refuse starting youtube-music on two workspaces, saying why; it answered: $_refused" >&2
             exit 1
             ;;
     esac

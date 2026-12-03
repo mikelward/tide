@@ -172,11 +172,11 @@ Singleton {
                 console.warn(`tide: ${error}; Start at login's commands run again if the shell restarts`);
             }
         }
-        // Both start now, side by side: home's apps don't wait for their
-        // rules, and the list doesn't wait for home's apps.
-        const home = Names.homeAppLaunches(WorkspacesData.settings.inApps ?? []);
-        root.queued("list", Startup.startQueue(Startup.listRuns(home, root.commands)));
-        root.queued("home", Startup.startQueue(Startup.homeRuns(home)));
+        // Both start now, side by side: workspace apps don't wait for their
+        // rules, and the list doesn't wait for workspace apps.
+        const wsApps = Names.workspaceAppLaunches(WorkspacesData.settings);
+        root.queued("list", Startup.startQueue(Startup.listRuns(wsApps, root.commands)));
+        root.queued("home", Startup.startQueue(Startup.homeRuns(wsApps)));
     }
 
     // Starts what the queue says to: each command once the one before it

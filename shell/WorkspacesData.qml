@@ -99,10 +99,11 @@ Singleton {
     // The rules last asked for, as text, and what they were made from,
     // and what the rules Hyprland last took were made from: which windows
     // they cover (Names.uncoveredOpened).
-    property var wantedRules: ({ text: null, rules: { inApps: [], resolved: {} } })
-    property var appliedRules: ({ inApps: [], resolved: {} })
+    property var wantedRules: ({ text: null, rules: { workspaceApps: [], resolved: {} } })
+    property var appliedRules: ({ workspaceApps: [], resolved: {} })
     // The windows that opened while the applied rules didn't cover them,
-    // to send home once rules that do are applied (Names.homeSweep).
+    // to send to their workspace once rules that do are applied
+    // (Names.workspaceAppSweep).
     property var uncovered: Names.NO_UNCOVERED
 
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || `${Quickshell.env("HOME")}/.config`
@@ -120,7 +121,7 @@ Singleton {
                 applier.createObject(root).running = true;
             } else {
                 // tidewm reads no tide-workspaces.lua, so the shell keeps
-                // home itself, and is home's apps' rule (rulesApplied).
+                // home itself, and is each workspace's apps' rule (rulesApplied).
                 const keep = Comp.tidewmKeepHome(root.home);
                 if (keep === null) {
                     root.stepped(Writes.targetApplied(root.target, `home's name, ${root.home}, has a " in it, which tidewm's quotes can't hold, so home isn't kept`));
@@ -166,7 +167,7 @@ Singleton {
     // Asks for the rules the settings and lookups make now.
     function wantRules() {
         const text = Names.workspacesLua(root.settings, root.resolved);
-        root.wantedRules = { text: text, rules: { inApps: root.settings.inApps ?? [], resolved: root.resolved } };
+        root.wantedRules = { text: text, rules: { workspaceApps: Names.workspaceStartApps(root.settings), resolved: root.resolved } };
         root.stepped(Writes.wantTarget(root.target, text));
         // On tidewm the shell is the rule, so it's in at once.
         if (Compositor.tidewm) {
@@ -174,15 +175,15 @@ Singleton {
         }
     }
 
-    // Sends the window at `address` home, without following it.
-    function sendHome(address, why) {
-        console.log(`tide: sending window ${address}, ${why}, to ${root.home}`);
-        Compositor.sendWindowTo(address, root.home, `home's apps go home: ${why}`);
+    // Sends the window at `address` to `workspace`, without following it.
+    function sendToWorkspace(address, workspace, why) {
+        console.log(`tide: sending window ${address}, ${why}, to ${workspace}`);
+        Compositor.sendWindowTo(address, workspace, `workspace's apps go there: ${why}`);
     }
 
     // Hyprland took `text`, or on tidewm the shell did: if it's the rules
     // last asked for, they say which windows are covered now, and the
-    // noted windows they cover go home (Names.homeSweep).
+    // noted windows they cover go to their workspace (Names.workspaceAppSweep).
     function rulesApplied(text) {
         if (text !== root.wantedRules.text) {
             return;
@@ -195,10 +196,10 @@ Singleton {
                 app: t.lastIpcObject?.class || t.wayland?.appId || "",
                 workspace: t.workspace?.name ?? ""
             }));
-        const r = Names.homeSweep(root.uncovered, windows, root.home, root.appliedRules);
+        const r = Names.workspaceAppSweep(root.uncovered, windows, root.appliedRules);
         root.uncovered = r.list;
-        for (const address of r.move) {
-            root.sendHome(address, "one of home's apps that opened before its rule");
+        for (const m of r.move) {
+            root.sendToWorkspace(m.address, m.workspace, "an app that opened before its rule");
         }
     }
 
@@ -373,11 +374,19 @@ Singleton {
     }
 
     // The Workspaces page's settings for one workspace (SPEC.md §16):
-    // its askForName switch, and adding or taking out a pinned app, in
-    // workspaces.local.json, as Page.editedWorkspace makes it. Each
-    // returns why it didn't, or "".
+    // its askForName switch, its auto-started apps, and adding or taking
+    // out a pinned app, in workspaces.local.json, as Page.editedWorkspace
+    // makes it. Each returns why it didn't, or "".
     function setAskForName(name, on) {
         return root.editWorkspace(name, "askForName", w => Page.withAskForName(w, on));
+    }
+
+    function addStartApp(name, item) {
+        return root.editWorkspace(name, "startApps", w => Page.withStartApp(w, item));
+    }
+
+    function removeStartApp(name, index, item) {
+        return root.editWorkspace(name, "startApps", w => Page.withoutStartApp(w, index, item));
     }
 
     function addPinned(name, item) {
@@ -467,7 +476,8 @@ Singleton {
     }
 
     // tidewm's windows opening and closing (TidewmData.qml): with no window
-    // rules there, a home app's window is sent home as it opens.
+    // rules there, each configured app's window is sent to its workspace as
+    // it opens.
     Connections {
         target: Compositor.tidewm ? TidewmData : null
 
@@ -480,10 +490,10 @@ Singleton {
                 root.uncovered = Names.uncoveredClosed(root.uncovered, e.address);
                 return;
             }
-            const r = Names.homeAppArrived(root.uncovered, e, root.home, root.appliedRules);
+            const r = Names.workspaceAppArrived(root.uncovered, e, root.appliedRules);
             root.uncovered = r.list;
-            if (r.move) {
-                root.sendHome(e.address, "one of home's apps");
+            if (r.moveTo !== null) {
+                root.sendToWorkspace(e.address, r.moveTo, "one of its apps");
             }
         }
     }

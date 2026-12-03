@@ -26,9 +26,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 // What a workspace's entry in workspaceSettings may set (SPEC.md §6.5):
-// whether a new window there asks for a workspace's name, and the apps
-// tide's close keys leave open there.
-export const WORKSPACE_FIELDS = Object.freeze(["askForName", "pinnedApps"]);
+// whether a new window there asks for a workspace's name, the apps that
+// start and open there, and the apps tide's close keys leave open there.
+export const WORKSPACE_FIELDS = Object.freeze(["askForName", "startApps", "pinnedApps"]);
 
 // What a workspace's name can't hold: quotes, backslashes, `@` and control
 // characters. A name goes into Hyprland's `name:` selectors, Lua strings,
@@ -155,13 +155,14 @@ function settingsError(value) {
 
 // Why `value`, a file's workspaceSettings, can't be taken, or null: an
 // object whose keys are workspaces' names, each named once, ignoring case,
-// and whose values set only WORKSPACE_FIELDS, askForName true or false and
-// pinnedApps a list of apps as inApps lists them.
+// and whose values set only WORKSPACE_FIELDS: askForName true or false,
+// startApps and pinnedApps lists of apps as inApps lists them.
 function workspaceSettingsError(value) {
     if (!isObject(value)) {
         return "workspaceSettings must be an object, each key a workspace's name";
     }
     const seen = [];
+    const seenStart = Object.create(null);
     for (const name of Object.keys(value)) {
         const named = `workspaceSettings: ${JSON.stringify(name)}`;
         const checked = checkName(name);
@@ -177,15 +178,28 @@ function workspaceSettingsError(value) {
         seen.push(name);
         const v = value[name];
         if (!isObject(v)) {
-            return `${named} must be an object, with askForName or pinnedApps`;
+            return `${named} must be an object, with askForName, startApps or pinnedApps`;
         }
         for (const field of Object.keys(v)) {
             if (!WORKSPACE_FIELDS.includes(field)) {
-                return `${named}: ${field} isn't a setting (askForName or pinnedApps)`;
+                return `${named}: ${field} isn't a setting (askForName, startApps or pinnedApps)`;
             }
         }
         if (v.askForName !== undefined && typeof v.askForName !== "boolean") {
             return `${named}: askForName must be true or false, not ${JSON.stringify(v.askForName)}`;
+        }
+        if (v.startApps !== undefined) {
+            const err = listError(`${named}: startApps`, v.startApps);
+            if (err) {
+                return err;
+            }
+            for (const app of v.startApps) {
+                const key = startAppKey(app);
+                if (seenStart[key] !== undefined && !sameName(seenStart[key], name)) {
+                    return `${named}: startApps lists ${JSON.stringify(app)}, which is already on ${JSON.stringify(seenStart[key])}`;
+                }
+                seenStart[key] = name;
+            }
         }
         if (v.pinnedApps !== undefined) {
             const err = listError(`${named}: pinnedApps`, v.pinnedApps);
@@ -208,19 +222,66 @@ export function workspaceSettingsOf(settings) {
     return ws;
 }
 
-// One workspace's settings, {askForName, pinnedApps}: its entry's, the
-// name matched ignoring case and a monitor's part read as its workspace
-// (span.mjs). A workspace with no entry, or a field the entry doesn't
-// set, doesn't ask and pins nothing.
+// One workspace's settings, {askForName, startApps, pinnedApps}: its
+// entry's, the name matched ignoring case and a monitor's part read as its
+// workspace (span.mjs). For the home workspace, an unset startApps falls
+// back to top-level inApps so older workspaces.json files keep working.
+// A workspace with no entry, or a field the entry doesn't set, doesn't
+// ask, starts nothing and pins nothing.
 export function workspaceSetting(settings, name) {
     const all = workspaceSettingsOf(settings);
     const ws = workspaceOf(name);
     const key = Object.keys(all).find((k) => sameName(k, ws));
     const v = key === undefined ? {} : all[key];
+    const home = homeName(settings ?? DEFAULT_SETTINGS);
+    let startApps;
+    if (Array.isArray(v.startApps)) {
+        startApps = v.startApps;
+    } else if (home !== undefined && sameName(ws, home) && Array.isArray(settings?.inApps)) {
+        const claimed = new Set();
+        for (const other of Object.keys(all)) {
+            if (!sameName(other, home) && Array.isArray(all[other].startApps)) {
+                for (const a of all[other].startApps) {
+                    claimed.add(startAppKey(a));
+                }
+            }
+        }
+        startApps = settings.inApps.filter((a) => !claimed.has(startAppKey(a)));
+    } else {
+        startApps = [];
+    }
     return {
         askForName: v.askForName === true,
+        startApps,
         pinnedApps: Array.isArray(v.pinnedApps) ? v.pinnedApps : [],
     };
+}
+
+// Every workspace that has apps configured to start and open there, in
+// standing order followed by any extra workspaceSettings entries:
+// [{workspace, apps}]. Home inherits top-level inApps when its own
+// startApps isn't set.
+export function workspaceStartApps(settings) {
+    const out = [];
+    const seen = [];
+    const add = (ws) => {
+        if (!ws || matchName(seen, ws) !== null) {
+            return;
+        }
+        seen.push(ws);
+        const apps = workspaceSetting(settings, ws).startApps;
+        if (apps.length > 0) {
+            out.push({ workspace: ws, apps });
+        }
+    };
+    for (const ws of settings?.standing ?? DEFAULT_STANDING) {
+        add(ws);
+    }
+    const all = workspaceSettingsOf(settings);
+    for (const ws of Object.keys(all)) {
+        add(ws);
+    }
+    return out;
 }
 
 // Whether a new window on the workspace named `name`, or a launch from it,
@@ -235,11 +296,14 @@ export function askingWorkspaces(settings) {
     return Object.keys(all).filter((k) => all[k].askForName === true);
 }
 
-// Every app a setting lists, home's and each workspace's pinned ones, for
-// the lookups of their programs' classes (homeAppPrograms).
+// Every app a setting lists, home's inApps and each workspace's startApps
+// and pinnedApps, for the lookups of their programs' classes (homeAppPrograms).
 export function listedApps(settings) {
     const all = workspaceSettingsOf(settings);
-    return (settings?.inApps ?? []).concat(...Object.keys(all).map((k) => all[k].pinnedApps ?? []));
+    return (settings?.inApps ?? []).concat(
+        ...Object.keys(all).map((k) => all[k].startApps ?? []),
+        ...Object.keys(all).map((k) => all[k].pinnedApps ?? []),
+    );
 }
 
 // A minimized window's workspace, special:minimized:NAME (minimized.mjs,
@@ -405,6 +469,18 @@ export function homeAppEntry(raw) {
     return { kind: "class", app };
 }
 
+// Normalized ownership key for a startApps / inApps entry, matching how
+// homeAppEntry normalizes app IDs (trimming, lowercasing, stripping `.desktop`)
+// and web addresses (by host), so `firefox` and `firefox.desktop` or
+// `https://mail.google.com/` and `mail.google.com` compare equal.
+export function startAppKey(raw) {
+    const e = homeAppEntry(raw);
+    if (e === null) {
+        return String(raw ?? "").trim().toLowerCase();
+    }
+    return e.kind === "url" ? e.host : e.app;
+}
+
 // A class as a Hyprland rule matches it: without case, and a bare name as
 // the last part of a qualified one. A class may itself end in .desktop
 // (org.telegram.desktop); a rule can't normalize the class, so the
@@ -496,21 +572,56 @@ export function homeAppPrograms(inApps) {
     return out;
 }
 
-// Home's apps' windows that open before a rule covers them (SPEC.md
-// §6.5): at login a launcher script's class is known only once its lookup
-// ends, and home's apps don't wait for that. The shell notes each window
-// that opens while the rules Hyprland has don't cover its class, and after
-// every apply that succeeds sends home, without following, those the new
-// rules do cover that are elsewhere. A window is sent at most once, and
-// one that opened under a rule is never sent, so a window you move out of
-// home stays out. `rules` is {inApps, resolved}, what the applied rules
-// were made from. The list is the noted addresses, newest first, at most
-// 200.
+// The workspace a window of class `cls` belongs on according to `rules`
+// (`{workspaceApps: [{workspace, apps}], resolved}`, or legacy
+// `{inApps, home, resolved}`), or null.
+export function appWorkspace(cls, rules) {
+    if (!rules || typeof rules !== "object") {
+        return null;
+    }
+    const resolved = rules.resolved ?? {};
+    if (Array.isArray(rules.workspaceApps)) {
+        for (const entry of rules.workspaceApps) {
+            if (entry && entry.workspace && isHomeApp(cls, entry.apps ?? [], resolved)) {
+                return entry.workspace;
+            }
+        }
+        return null;
+    }
+    if (Array.isArray(rules.inApps) && isHomeApp(cls, rules.inApps, resolved)) {
+        return rules.home ?? "";
+    }
+    return null;
+}
+
+// Per-workspace RE2 window-rule patterns for Hyprland: [{workspace, patterns}]
+// for each workspace whose startApps (or home's legacy inApps) resolve to at
+// least one pattern.
+export function workspaceAppRules(settings, resolved = {}) {
+    const out = [];
+    for (const entry of workspaceStartApps(settings)) {
+        const patterns = inAppPatterns(entry.apps, resolved);
+        if (patterns.length > 0) {
+            out.push({ workspace: entry.workspace, patterns });
+        }
+    }
+    return out;
+}
+
+// Apps' windows that open before a rule covers them (SPEC.md §6.5): at login
+// a launcher script's class is known only once its lookup ends, and starting
+// apps don't wait for that. The shell notes each window that opens while the
+// rules Hyprland has don't cover its class, and after every apply that
+// succeeds sends each covered window to its workspace, without following.
+// A window is sent at most once, and one that opened under a rule is never
+// sent, so a window you move out stays out. `rules` is `{workspaceApps,
+// resolved}` (or legacy `{inApps, resolved}`), what the applied rules were
+// made from. The list is the noted addresses, newest first, at most 200.
 export const NO_UNCOVERED = Object.freeze([]);
 
 // A window opened: noted if the applied rules don't cover its class.
 export function uncoveredOpened(list, address, app, rules) {
-    if (!address || isHomeApp(app, rules.inApps, rules.resolved)) {
+    if (!address || appWorkspace(app, rules) !== null) {
         return list;
     }
     return [address].concat(list.filter((a) => a !== address)).slice(0, 200);
@@ -521,25 +632,32 @@ export function uncoveredClosed(list, address) {
     return list.filter((a) => a !== address);
 }
 
-// On tidewm, which has no window rules, the shell is home's apps' rule
-// (SPEC.md §5.3, §6.5): a window that opened, {address, app, workspace},
-// goes home if the rules cover its app and it isn't there already, without
-// being followed, as Hyprland's "silent" rule sends it; any other window is
-// noted, as uncoveredOpened notes it, for rules that cover it later.
-// {list, move}, `move` whether to send it home.
-export function homeAppArrived(list, w, home, rules) {
-    if (!isHomeApp(w.app, rules.inApps, rules.resolved)) {
-        return { list: uncoveredOpened(list, w.address, w.app, rules), move: false };
+// On tidewm, which has no window rules, the shell is each workspace's apps'
+// rule (SPEC.md §5.3, §6.5): a window that opened, {address, app, workspace},
+// goes to its configured workspace if the rules cover its app and it isn't
+// there already, without being followed, as Hyprland's "silent" rule sends it;
+// any other window is noted, as uncoveredOpened notes it, for rules that cover
+// it later. {list, moveTo}, `moveTo` the target workspace name or null.
+export function workspaceAppArrived(list, w, rules) {
+    const target = appWorkspace(w.app, rules);
+    if (target === null) {
+        return { list: uncoveredOpened(list, w.address, w.app, rules), moveTo: null };
     }
-    return { list, move: !sameName(workspaceOf(w.workspace), home) };
+    return { list, moveTo: sameName(workspaceOf(w.workspace), target) ? null : target };
 }
 
-// After an apply of `rules`: {list, move}, `move` the addresses to send
-// home. `windows` is [{address, app, workspace}], as Hyprland's toplevels
-// give them. A noted window the rules now cover leaves the list, sent home
-// if it's on another workspace that isn't special (a minimized window's or
-// a scratchpad's); one that's gone leaves too; the rest stay noted.
-export function homeSweep(list, windows, home, rules) {
+// Legacy home-only wrapper kept for callers passing `{inApps, resolved}`.
+export function homeAppArrived(list, w, home, rules) {
+    const r = workspaceAppArrived(list, w, rules?.workspaceApps ? rules : { inApps: rules?.inApps ?? [], home, resolved: rules?.resolved ?? {} });
+    return { list: r.list, move: r.moveTo !== null };
+}
+
+// After an apply of `rules`: {list, move}, `move` being [{address, workspace}]
+// to send silently. `windows` is [{address, app, workspace}], as Hyprland's
+// toplevels give them. A noted window the rules now cover leaves the list, sent
+// to its workspace if it's on another non-special workspace; one that's gone
+// leaves too; the rest stay noted.
+export function workspaceAppSweep(list, windows, rules) {
     const move = [];
     const kept = [];
     for (const address of list) {
@@ -547,18 +665,25 @@ export function homeSweep(list, windows, home, rules) {
         if (!w) {
             continue;
         }
-        if (!isHomeApp(w.app, rules.inApps, rules.resolved)) {
+        const target = appWorkspace(w.app, rules);
+        if (target === null) {
             kept.push(address);
             continue;
         }
-        if (w.workspace && !sameName(workspaceOf(w.workspace), home) && !String(w.workspace).startsWith("special:")) {
-            move.push(address);
+        if (w.workspace && !sameName(workspaceOf(w.workspace), target) && !String(w.workspace).startsWith("special:")) {
+            move.push({ address, workspace: target });
         }
     }
     return { list: kept, move };
 }
 
-// What home starts at login, beside Start at login's own list (SPEC.md
+// Legacy home-only wrapper kept for callers passing `{inApps, resolved}`.
+export function homeSweep(list, windows, home, rules) {
+    const r = workspaceAppSweep(list, windows, rules?.workspaceApps ? rules : { inApps: rules?.inApps ?? [], home, resolved: rules?.resolved ?? {} });
+    return { list: r.list, move: r.move.map((m) => m.address) };
+}
+
+// What a workspace starts at login, beside Start at login's own list (SPEC.md
 // §6.5, §16): {name, argv, program} for each URL and program entry, in
 // order. A program starts as Start at login starts a command, unless it's
 // running already; a URL as a Chrome `--app` window, which Chrome running
@@ -579,6 +704,18 @@ export function homeAppLaunches(inApps) {
         }
     }
     return out;
+}
+
+// Every workspace's startApps launches at login (in workspaceStartApps order),
+// deduplicated across workspaces.
+export function workspaceAppLaunches(settings) {
+    const all = [];
+    for (const entry of workspaceStartApps(settings)) {
+        for (const raw of entry.apps) {
+            all.push(raw);
+        }
+    }
+    return homeAppLaunches(all);
 }
 
 // A Lua string literal holding `s`.
@@ -620,11 +757,19 @@ export function pinnedMatchers(settings, resolved = {}) {
 // ~/.config/hypr/tide-workspaces.lua, which conf's hyprland.lua reads as
 // data: the home workspace it makes at login and keeps, the standing
 // workspaces in order, which its workspace keys step through as the bar
-// does, the classes its window rules send home, the workspaces whose new
-// windows ask for a name, which `tide launch` reads, and each workspace's
-// pinned apps, which conf's close keys leave open.
+// does, each workspace's auto-routed app patterns (and home's as `in_apps`
+// for older configs), the workspaces whose new windows ask for a name,
+// which `tide launch` reads, and each workspace's pinned apps, which conf's
+// close keys leave open.
 export function workspacesLua(settings, resolved = {}) {
     const list = (items, pad = "    ") => items.length === 0 ? "{}" : `{\n${items.map((i) => `${pad}    ${luaString(i)},\n`).join("")}${pad}}`;
+    const home = homeName(settings);
+    const appRules = workspaceAppRules(settings, resolved);
+    const homePatterns = appRules.find((r) => sameName(r.workspace, home))?.patterns ?? [];
+    const workspaceApps = appRules.map((r) => "        {\n"
+        + `            workspace = ${luaString(r.workspace)},\n`
+        + `            patterns = ${list(r.patterns, "            ")},\n`
+        + "        },\n");
     const pinned = pinnedMatchers(settings, resolved).map((p) => "        {\n"
         + `            workspace = ${luaString(p.workspace)},\n`
         + `            classes = ${list(p.classes, "            ")},\n`
@@ -633,9 +778,10 @@ export function workspacesLua(settings, resolved = {}) {
     return "-- Written by tide's shell from workspaces.json and workspaces.local.json\n"
         + "-- (tide SPEC.md §6.5, §16); edit those, not this.\n"
         + "return {\n"
-        + `    home = ${luaString(homeName(settings))},\n`
+        + `    home = ${luaString(home)},\n`
         + `    standing = ${list(settings.standing ?? DEFAULT_STANDING)},\n`
-        + `    in_apps = ${list(inAppPatterns(settings.inApps ?? [], resolved))},\n`
+        + `    in_apps = ${list(homePatterns)},\n`
+        + `    workspace_apps = ${workspaceApps.length === 0 ? "{}" : `{\n${workspaceApps.join("")}    }`},\n`
         + `    ask_for_name = ${list(askingWorkspaces(settings))},\n`
         + `    pinned = ${pinned.length === 0 ? "{}" : `{\n${pinned.join("")}    }`},\n`
         + "}\n";
@@ -769,8 +915,9 @@ function normalizeAddress(address) {
 // Whether a window Hyprland describes as `client` (an object from
 // `hyprctl clients -j`) takes the name prompt as it's first focused: it's
 // on a workspace whose askForName is on (any monitor's part of it), tiled,
-// has a class or a title (a status popup has neither), and isn't one of
-// home's apps (SPEC.md §6.5). `settings` are the Workspaces settings.
+// has a class or a title (a status popup has neither), and isn't configured
+// to start on any workspace (SPEC.md §6.5). `settings` are the Workspaces
+// settings.
 export function promptWanted(client, settings, resolved = {}) {
     if (!client || typeof client !== "object") {
         return false;
@@ -778,8 +925,9 @@ export function promptWanted(client, settings, resolved = {}) {
     const cls = String(client.class ?? "");
     const title = String(client.title ?? "");
     const ws = String(client.workspace?.name ?? "");
+    const rules = { workspaceApps: workspaceStartApps(settings), resolved };
     return ws !== "" && !ws.startsWith("special:") && asksForName(settings, ws) && client.floating !== true
-        && !(cls === "" && title === "") && !isHomeApp(cls, settings.inApps ?? [], resolved);
+        && !(cls === "" && title === "") && appWorkspace(cls, rules) === null;
 }
 
 // The name prompt's rows for what's typed: first the typed name itself,

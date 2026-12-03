@@ -6,7 +6,7 @@
 
 import { jsonError } from "./clocks.mjs";
 import {
-    checkName, loadWorkspaceSettings, parseWorkspaceSettings, sameName, workspaceSetting, workspaceSettingsOf,
+    checkName, loadWorkspaceSettings, parseWorkspaceSettings, sameName, startAppKey, workspaceSetting, workspaceSettingsOf,
 } from "./workspacenames.mjs";
 
 // The page's lists, in its order: which keep an order that matters (the
@@ -14,22 +14,37 @@ import {
 // the field at the foot asks for.
 export const LISTS = Object.freeze([
     { key: "standing", heading: "ALWAYS ON THE BAR", ordered: true, hint: "Add a workspace, such as docs" },
-    { key: "inApps", heading: "START ON HOME", ordered: false, hint: "Add an app or web address, such as gmail" },
     { key: "namePatterns", heading: "NAME FROM WINDOW TITLE", ordered: true, hint: "Add a regex. Its first ( ) is the name." },
 ]);
 
-// What each standing workspace's section says: its switch for askForName,
-// and its pinned apps' field.
+// What each workspace's section says: its switch for askForName, its
+// auto-started apps' field, and its pinned apps' field.
 export const ASK_LABEL = "New windows ask for a workspace";
+export const START_LABEL = "Start here";
+export const START_HINT = "Start an app or web address here, such as gmail";
 export const PINNED_LABEL = "Pinned apps";
 export const PINNED_HINT = "Pin an app or web address, such as gmail";
 
 // Heading for live non-standing workspaces on the Workspaces page.
 export const OPEN_HEADING = "OPEN WORKSPACES";
 
-// A standing workspace's section heading: its name, and home's mark.
+// A workspace's section heading: its name, and home's mark when it's first.
 export function workspaceHeading(name, index) {
     return index === 0 ? `${name} · home` : name;
+}
+
+// Workspaces that have their own settings section on the Workspaces page:
+// every standing workspace in order, plus any other workspace already
+// configured in workspaceSettings.
+export function workspaceSections(settings) {
+    const out = Array.from(settings?.standing ?? []);
+    const all = workspaceSettingsOf(settings);
+    for (const name of Object.keys(all)) {
+        if (!out.some(n => sameName(n, name))) {
+            out.push(name);
+        }
+    }
+    return out;
 }
 
 // Live ad-hoc workspaces from `ordered` (bar-ordered workspace objects with
@@ -69,19 +84,23 @@ function localObject(localText) {
 
 // workspaces.local.json's text with the settings of the workspace named
 // `name` as `change` makes them of the ones in effect ({askForName,
-// pinnedApps}, workspaceSetting's): {text, setting}, or {error}. As a list
-// does, the first change copies the workspaceSettings in effect into the
-// local file, since a local one replaces the shared one whole (§16.1), so
-// changing one workspace leaves the others as they were. With neither file
-// setting it, there's none to copy. An entry is found by its name ignoring
-// case, and keeps the case it has.
+// startApps, pinnedApps}, workspaceSetting's): {text, setting}, or {error}.
+// As a list does, the first change copies the workspaceSettings in effect
+// into the local file, since a local one replaces the shared one whole
+// (§16.1), so changing one workspace leaves the others as they were. With
+// neither file setting it, there's none to copy. An entry is found by its
+// name ignoring case, and keeps the case it has.
 export function editedWorkspace(sharedText, localText, name, change) {
     const loaded = loadWorkspaceSettings(sharedText, localText);
     if (loaded.errors.length > 0) {
         return { error: loaded.errors[0] };
     }
     const current = workspaceSetting(loaded.settings, name);
-    const result = change({ askForName: current.askForName, pinnedApps: current.pinnedApps.slice() });
+    const result = change({
+        askForName: current.askForName,
+        startApps: current.startApps.slice(),
+        pinnedApps: current.pinnedApps.slice(),
+    });
     if (result.error) {
         return { error: result.error };
     }
@@ -91,7 +110,26 @@ export function editedWorkspace(sharedText, localText, name, change) {
     }
     const all = Object.assign({}, workspaceSettingsOf(loaded.settings));
     const key = Object.keys(all).find(k => sameName(k, name)) ?? name;
-    all[key] = { askForName: result.setting.askForName, pinnedApps: result.setting.pinnedApps };
+    const prev = all[key] ?? {};
+    const nextStartApps = Array.isArray(result.setting.startApps) ? result.setting.startApps : current.startApps;
+    const startAppsChanged = nextStartApps.length !== current.startApps.length
+        || nextStartApps.some((a, i) => a !== current.startApps[i]);
+    const entry = { askForName: result.setting.askForName };
+    if (prev.startApps !== undefined || startAppsChanged) {
+        for (const other of Object.keys(all)) {
+            if (sameName(other, key) || !Array.isArray(all[other]?.startApps)) {
+                continue;
+            }
+            for (const app of nextStartApps) {
+                if (all[other].startApps.some(a => startAppKey(a) === startAppKey(app))) {
+                    return { error: `${app} is already on ${other}` };
+                }
+            }
+        }
+        entry.startApps = nextStartApps;
+    }
+    entry.pinnedApps = result.setting.pinnedApps;
+    all[key] = entry;
     const text = JSON.stringify(Object.assign({}, local, { workspaceSettings: all }), null, 2) + "\n";
     const checked = parseWorkspaceSettings(text);
     if (checked.error) {
@@ -103,6 +141,19 @@ export function editedWorkspace(sharedText, localText, name, change) {
 // A workspace's settings with askForName `on`.
 export function withAskForName(setting, on) {
     return { setting: Object.assign({}, setting, { askForName: on === true }) };
+}
+
+// A workspace's settings with `raw` starting there, as withItem adds it.
+export function withStartApp(setting, raw) {
+    const r = withItem(setting.startApps ?? [], raw);
+    return r.error ? r : { setting: Object.assign({}, setting, { startApps: r.list }) };
+}
+
+// A workspace's settings without the start app `item` at `index`, as
+// withoutItem takes it out.
+export function withoutStartApp(setting, index, item) {
+    const r = withoutItem(setting.startApps ?? [], index, item);
+    return r.error ? r : { setting: Object.assign({}, setting, { startApps: r.list }) };
 }
 
 // A workspace's settings with `raw` pinned, as withItem adds it.
