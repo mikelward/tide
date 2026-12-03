@@ -3730,6 +3730,41 @@ test("conf_workspaces.reload follows a new home and fewer apps", function()
     eq("home", conf_workspaces.home())
 end)
 
+test("tide-workspaces.lua workspace_apps routes apps to any workspace without switching", function()
+    load({
+        workspaces = [[return {
+            home = "in",
+            standing = { "in", "mu" },
+            in_apps = { "(?i)gmail" },
+            workspace_apps = {
+                { workspace = "in", patterns = { "(?i)gmail" } },
+                { workspace = "mu", patterns = { "(?i)spotify", "(?i)chrome-music\\.youtube\\.com__-.*" } },
+            },
+        }]],
+    })
+    eq("(?i)gmail", S.rules["tide-home-app-1"].match.class)
+    eq("name:in silent", S.rules["tide-home-app-1"].workspace)
+    eq("(?i)spotify", S.rules["tide-home-app-2"].match.class)
+    eq("name:mu silent", S.rules["tide-home-app-2"].workspace)
+    eq("(?i)chrome-music\\.youtube\\.com__-.*", S.rules["tide-home-app-3"].match.class)
+    eq("name:mu silent", S.rules["tide-home-app-3"].workspace)
+    eq(nil, S.rules["tide-home-app-4"])
+    eq(0, #S.notifications)
+    -- Reloading with fewer patterns disables unused slots and retargets changed slots.
+    write(TIDE_WORKSPACES, [[return {
+        home = "in",
+        standing = { "in", "mu" },
+        workspace_apps = {
+            { workspace = "mu", patterns = { "(?i)spotify" } },
+        },
+    }]])
+    conf_workspaces.reload()
+    eq("(?i)spotify", S.rules["tide-home-app-1"].match.class)
+    eq("name:mu silent", S.rules["tide-home-app-1"].workspace)
+    eq(false, S.rules["tide-home-app-2"].enabled)
+    eq(false, S.rules["tide-home-app-3"].enabled)
+end)
+
 test("a broken or wrong tide-workspaces.lua is reported, and home is in with no apps", function()
     for _, text in ipairs({
         "return {",
@@ -3739,6 +3774,9 @@ test("a broken or wrong tide-workspaces.lua is reported, and home is in with no 
         'return { home = "a\\nb" }',
         'return { home = "in", in_apps = "x" }',
         'return { home = "in", in_apps = { 1 } }',
+        'return { home = "in", workspace_apps = "x" }',
+        'return { home = "in", workspace_apps = { { workspace = "", patterns = { "a" } } } }',
+        'return { home = "in", workspace_apps = { { workspace = "mu", patterns = { 1 } } } }',
         'return { home = "in", apps = {} }',
         'os.execute("true") return { home = "in" }',
     }) do

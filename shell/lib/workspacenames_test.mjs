@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
     MAX_NAME, DEFAULT_STANDING, DEFAULT_SETTINGS, checkName, sameName, matchName, homeName,
     parseWorkspaceSettings, loadWorkspaceSettings, inAppPatterns, workspacesLua, luaString,
-    checkPatterns, cleanTitle, firstWord, shortName, isHomeApp, homeAppEntry, homeAppPrograms, homeAppLaunches, NO_UNCOVERED, uncoveredOpened, uncoveredClosed, homeSweep, homeAppArrived, promptWanted, clientAt, normalizeAppId, checkMuteEntry,
+    checkPatterns, cleanTitle, firstWord, shortName, isHomeApp, homeAppEntry, homeAppPrograms, homeAppLaunches,
+    workspaceStartApps, appWorkspace, workspaceAppRules, workspaceAppArrived, workspaceAppSweep, workspaceAppLaunches,
+    NO_UNCOVERED, uncoveredOpened, uncoveredClosed, homeSweep, homeAppArrived, promptWanted, clientAt, normalizeAppId, checkMuteEntry,
     promptRows, promptChoice, NO_PROMPTS, promptQueued, promptDone, promptWindowGone,
     promptHeading, promptAnswer, promptCancel,
     NO_WINDOWS, windowOpened, windowFocused, windowClosed, windowAnswered, checkMuted, withMuted,
@@ -97,7 +99,7 @@ test("with no workspaceSettings, no workspace asks for a name and nothing is pin
     const { settings } = loadWorkspaceSettings('{"standing": ["home", "in"]}', null);
     assert.equal(settings.workspaceSettings, null);
     assert.deepEqual(workspaceSettingsOf(settings), {});
-    assert.deepEqual(workspaceSetting(settings, "home"), { askForName: false, pinnedApps: [] }, "not even home");
+    assert.deepEqual(workspaceSetting(settings, "home"), { askForName: false, startApps: [], pinnedApps: [] }, "not even home");
     assert.equal(asksForName(settings, "home"), false);
     assert.equal(asksForName(settings, "home@DP-2"), false);
     assert.equal(asksForName(settings, "in"), false);
@@ -107,24 +109,49 @@ test("with no workspaceSettings, no workspace asks for a name and nothing is pin
 test("home asks once its askForName is on, matched ignoring case and on any monitor", () => {
     const { settings, errors } = loadWorkspaceSettings('{"standing": ["home", "in"], "workspaceSettings": {"home": {"askForName": true}}}', null);
     assert.deepEqual(errors, []);
-    assert.deepEqual(workspaceSetting(settings, "home"), { askForName: true, pinnedApps: [] });
+    assert.deepEqual(workspaceSetting(settings, "home"), { askForName: true, startApps: [], pinnedApps: [] });
     assert.equal(asksForName(settings, "HOME"), true, "a name matches ignoring case");
     assert.equal(asksForName(settings, "home@DP-2"), true, "a monitor's part is its workspace");
     assert.equal(asksForName(settings, "in"), false);
     assert.deepEqual(askingWorkspaces(settings), ["home"]);
 });
 
-test("workspaceSettings sets each workspace's askForName and pinnedApps, and what it leaves out is off", () => {
+test("workspaceSettings sets each workspace's askForName, startApps and pinnedApps, and what it leaves out is off", () => {
     const { settings, errors } = loadWorkspaceSettings(JSON.stringify({
         standing: ["in", "re", "oc"],
-        workspaceSettings: { in: { pinnedApps: ["gmail"] }, RE: { askForName: true } },
+        workspaceSettings: { in: { pinnedApps: ["gmail"] }, RE: { askForName: true, startApps: ["youtube-music"] } },
     }), null);
     assert.deepEqual(errors, []);
-    assert.deepEqual(workspaceSetting(settings, "in"), { askForName: false, pinnedApps: ["gmail"] }, "home doesn't ask once the setting is there");
-    assert.deepEqual(workspaceSetting(settings, "re"), { askForName: true, pinnedApps: [] });
-    assert.deepEqual(workspaceSetting(settings, "oc"), { askForName: false, pinnedApps: [] }, "a workspace it doesn't list");
+    assert.deepEqual(workspaceSetting(settings, "in"), { askForName: false, startApps: [], pinnedApps: ["gmail"] }, "home doesn't ask once the setting is there");
+    assert.deepEqual(workspaceSetting(settings, "re"), { askForName: true, startApps: ["youtube-music"], pinnedApps: [] });
+    assert.deepEqual(workspaceSetting(settings, "oc"), { askForName: false, startApps: [], pinnedApps: [] }, "a workspace it doesn't list");
     assert.deepEqual(askingWorkspaces(settings), ["RE"]);
-    assert.deepEqual(listedApps(Object.assign({}, settings, { inApps: ["youtube-music"] })), ["youtube-music", "gmail"]);
+    assert.deepEqual(listedApps(Object.assign({}, settings, { inApps: ["slack"] })), ["slack", "youtube-music", "gmail"]);
+});
+
+test("home falls back to legacy inApps unless its startApps is set, excluding apps claimed by other workspaces", () => {
+    const { settings, errors } = loadWorkspaceSettings(JSON.stringify({
+        standing: ["in", "mu"],
+        inApps: ["gmail", "youtube-music", "firefox"],
+        workspaceSettings: { mu: { startApps: ["youtube-music", "firefox.desktop"] } },
+    }), null);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(workspaceSetting(settings, "in").startApps, ["gmail"]);
+    assert.deepEqual(workspaceSetting(settings, "mu").startApps, ["youtube-music", "firefox.desktop"]);
+    assert.deepEqual(workspaceStartApps(settings), [
+        { workspace: "in", apps: ["gmail"] },
+        { workspace: "mu", apps: ["youtube-music", "firefox.desktop"] },
+    ]);
+    assert.equal(appWorkspace("firefox", { workspaceApps: workspaceStartApps(settings), resolved: {} }), "mu");
+    // Explicit empty startApps on home overrides legacy inApps.
+    const override = loadWorkspaceSettings(JSON.stringify({
+        standing: ["in", "mu"],
+        inApps: ["gmail"],
+        workspaceSettings: { in: { startApps: [] }, mu: { startApps: ["youtube-music"] } },
+    }), null);
+    assert.deepEqual(override.errors, []);
+    assert.deepEqual(workspaceSetting(override.settings, "in").startApps, []);
+    assert.deepEqual(workspaceStartApps(override.settings), [{ workspace: "mu", apps: ["youtube-music"] }]);
 });
 
 test("a local file's workspaceSettings replaces the shared one whole", () => {
@@ -142,6 +169,11 @@ test("a bad workspaceSettings is an error at load naming it, and the last good s
         ['{"workspaceSettings": {"in": true}}', /workspaceSettings: "in" must be an object/],
         ['{"workspaceSettings": {"in": {"askForName": "yes"}}}', /workspaceSettings: "in": askForName must be true or false, not "yes"/],
         ['{"workspaceSettings": {"in": {"pinned": []}}}', /workspaceSettings: "in": pinned isn't a setting/],
+        ['{"workspaceSettings": {"in": {"startApps": "gmail"}}}', /workspaceSettings: "in": startApps must be a list/],
+        ['{"workspaceSettings": {"in": {"startApps": [""]}}}', /workspaceSettings: "in": startApps must list text/],
+        ['{"workspaceSettings": {"in": {"startApps": ["gmail"]}, "mu": {"startApps": ["Gmail"]}}}', /workspaceSettings: "mu": startApps lists "Gmail", which is already on "in"/],
+        ['{"workspaceSettings": {"in": {"startApps": ["firefox"]}, "mu": {"startApps": ["firefox.desktop"]}}}', /workspaceSettings: "mu": startApps lists "firefox.desktop", which is already on "in"/],
+        ['{"workspaceSettings": {"in": {"startApps": ["https://mail.google.com/u/0"]}, "mu": {"startApps": ["mail.google.com"]}}}', /workspaceSettings: "mu": startApps lists "mail.google.com", which is already on "in"/],
         ['{"workspaceSettings": {"in": {"pinnedApps": "gmail"}}}', /workspaceSettings: "in": pinnedApps must be a list/],
         ['{"workspaceSettings": {"in": {"pinnedApps": [""]}}}', /workspaceSettings: "in": pinnedApps must list text/],
         ['{"workspaceSettings": {"in": {}, "IN": {}}}', /workspaceSettings names "IN" twice/],
@@ -660,4 +692,55 @@ test("a rename prompt validates new names, allows case-only renames, refuses col
     assert.deepEqual(promptCancel({ kind: "rename", from: "docs" }), {});
     const q = promptQueued(NO_PROMPTS, { kind: "rename", from: "docs" });
     assert.equal(promptQueued(q, { kind: "rename", from: "re" }).queue.length, 1);
+});
+
+test("startApps routes, launches, sweeps, and exempts apps for any workspace", () => {
+    const settings = {
+        standing: ["in", "mu"],
+        inApps: ["gmail"],
+        workspaceSettings: {
+            in: { askForName: true },
+            mu: { startApps: ["youtube-music", "https://soundcloud.com"] },
+            docs: { startApps: ["obsidian"] },
+        },
+    };
+    const resolved = { "youtube-music": ["chrome-music.youtube.com__-Default"] };
+    const rules = { workspaceApps: workspaceStartApps(settings), resolved };
+    assert.equal(appWorkspace("gmail", rules), "in");
+    assert.equal(appWorkspace("chrome-music.youtube.com__-Default", rules), "mu");
+    assert.equal(appWorkspace("obsidian", rules), "docs");
+    assert.equal(appWorkspace("kitty", rules), null);
+
+    // Non-home startApps never prompt even when opened on a workspace that asks.
+    const client = { address: "0x1", class: "chrome-music.youtube.com__-Default", title: "YouTube Music", floating: false, workspace: { name: "in" } };
+    assert.equal(promptWanted(client, settings, resolved), false);
+
+    // Launches run in standing order followed by extra workspaceSettings entries.
+    assert.deepEqual(workspaceAppLaunches(settings).map((l) => l.name), [
+        "gmail",
+        "youtube-music",
+        "https://soundcloud.com",
+        "obsidian",
+    ]);
+
+    // tide-workspaces.lua includes workspace_apps for every workspace and keeps in_apps for home.
+    const lua = workspacesLua(settings, resolved);
+    assert.ok(lua.includes('    workspace_apps = {\n'), lua);
+    assert.ok(lua.includes('            workspace = "in",\n'), lua);
+    assert.ok(lua.includes('            workspace = "mu",\n'), lua);
+    assert.ok(lua.includes('            workspace = "docs",\n'), lua);
+    assert.ok(lua.includes('    in_apps = {\n        "(?i)(.*\\\\.)?gmail(\\\\.desktop)?",\n    },\n'), lua);
+    assert.deepEqual(workspaceAppRules(settings, resolved).map((r) => r.workspace), ["in", "mu", "docs"]);
+
+    // workspaceAppArrived and workspaceAppSweep target each app's configured workspace.
+    const arrived = workspaceAppArrived(NO_UNCOVERED, { address: "7", app: "chrome-music.youtube.com__-Default", workspace: "in" }, rules);
+    assert.deepEqual(arrived, { list: [], moveTo: "mu" });
+    const alreadyThere = workspaceAppArrived(NO_UNCOVERED, { address: "8", app: "chrome-music.youtube.com__-Default", workspace: "mu@DP-2" }, rules);
+    assert.deepEqual(alreadyThere, { list: [], moveTo: null });
+
+    const before = { workspaceApps: workspaceStartApps(settings), resolved: {} };
+    const list = uncoveredOpened(NO_UNCOVERED, "a1", "chrome-music.youtube.com__-Default", before);
+    assert.deepEqual(list, ["a1"]);
+    const swept = workspaceAppSweep(list, [{ address: "a1", app: "chrome-music.youtube.com__-Default", workspace: "in" }], rules);
+    assert.deepEqual(swept, { list: [], move: [{ address: "a1", workspace: "mu" }] });
 });

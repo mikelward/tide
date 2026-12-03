@@ -34,7 +34,6 @@ Singleton {
     property var state: Names.NO_PROMPTS
     readonly property var current: root.state.queue.length > 0 ? root.state.queue[0] : null
     readonly property string home: WorkspacesData.home
-    readonly property var inApps: WorkspacesData.settings.inApps
     // The title patterns, compiled; WorkspacesData only takes a list whose
     // every pattern compiles.
     readonly property var patterns: Names.checkPatterns(WorkspacesData.settings.namePatterns).patterns ?? []
@@ -91,12 +90,16 @@ Singleton {
     // `tide launch` from a workspace that asks, waiting on the FIFO at `answer`, for an app
     // whose window may have any of the classes `apps` (resolved there past
     // wrappers and desktop entries), granted to windows of `grants` (`*`
-    // for any, as a terminal's). One of home's apps is answered home at
-    // once, as SPEC.md §6.5 says.
+    // for any, as a terminal's). An app configured to start on a workspace is
+    // answered with that workspace at once, as SPEC.md §6.5 says.
     function askAnswer(answer, apps, grants) {
-        if (apps.some(id => Names.isHomeApp(id, root.inApps, WorkspacesData.resolved))) {
-            root.reply(answer, `workspace ${root.home}`);
-            return;
+        const rules = { workspaceApps: Names.workspaceStartApps(WorkspacesData.settings), resolved: WorkspacesData.resolved };
+        for (const id of apps) {
+            const ws = Names.appWorkspace(id, rules);
+            if (ws !== null) {
+                root.reply(answer, `workspace ${ws}`);
+                return;
+            }
         }
         root.ask({ kind: "launch", answer: answer, apps: apps, grants: grants });
     }
