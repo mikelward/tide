@@ -24,9 +24,31 @@ export const ASK_LABEL = "New windows ask for a workspace";
 export const PINNED_LABEL = "Pinned apps";
 export const PINNED_HINT = "Pin an app or web address, such as gmail";
 
+// Heading for live non-standing workspaces on the Workspaces page.
+export const OPEN_HEADING = "OPEN WORKSPACES";
+
 // A standing workspace's section heading: its name, and home's mark.
 export function workspaceHeading(name, index) {
     return index === 0 ? `${name} · home` : name;
+}
+
+// Live ad-hoc workspaces from `ordered` (bar-ordered workspace objects with
+// `name`, or names) that aren't in `standing` (ignoring case), keeping their
+// order.
+export function openAdHoc(ordered, standing) {
+    const fixed = Array.from(standing ?? []);
+    const out = [];
+    for (const entry of Array.from(ordered ?? [])) {
+        const name = typeof entry === "string" ? entry : entry?.name;
+        if (typeof name !== "string" || name === "") {
+            continue;
+        }
+        if (fixed.some(s => sameName(s, name)) || out.some(s => sameName(s, name))) {
+            continue;
+        }
+        out.push(name);
+    }
+    return out;
 }
 
 function listOf(key) {
