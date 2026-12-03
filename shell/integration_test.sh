@@ -407,6 +407,10 @@ children() {
         # read.
         _command=$(tr '\0' ' ' 2>/dev/null <"/proc/${_pid%/stat}/cmdline")
         case $_command in
+            # Long-running event monitors stay up until the shell exits;
+            # subscribed() waits for their SUBSCRIBE before settle returns.
+            *"$tmp/helpers/real/tide-msg --subscribe "*)
+                ;;
             *"$tmp/helpers/"*)
                 _command=${_command#*"$tmp/helpers/"}
                 _command=${_command#real/}
@@ -414,6 +418,24 @@ children() {
                 ;;
         esac
     done
+}
+
+# subscribed: whether every `tide-msg --subscribe` the shell started in
+# this load has had its SUBSCRIBE drained into $tmp/answered. Without
+# this, settle could finish before the Go process connects to the
+# stand-in's socket.
+subscribed() {
+    test "$stand_in_name" = tidewm || return 0
+    _subs=$(tail -n "+$((${_load_from:-0} + 1))" "$tmp/helpers.log" | awk '$1 == "tide-msg" && $2 == "--subscribe" { n = split($3, a, ","); for (i = 1; i <= n; i++) print a[i] }')
+    test -n "$_subs" || return 0
+    while IFS= read -r _ev; do
+        if ! grep -q "^subscribe .*\"$_ev\"" "$tmp/answered"; then
+            return 1
+        fi
+    done <<EOF
+$_subs
+EOF
+    return 0
 }
 
 # helpers: waits until children names nothing, failing the test unless
@@ -464,7 +486,7 @@ settle() {
         helpers
         barrier
         _answered=$(stand_in drain) || exit 1
-        if test -z "$_answered" && test "$(runs)" = "$_runs" && test -z "$(children)"; then
+        if test -z "$_answered" && test "$(runs)" = "$_runs" && test -z "$(children)" && subscribed; then
             return
         fi
         test -z "$_answered" || printf '%s\n' "$_answered" >>"$tmp/answered"
@@ -676,6 +698,11 @@ tidewm_asked() {
     fi
     if grep 'quickshell\.hyprland\.ipc' "$log" >"$tmp/reports"; then
         echo "FAIL: $_what asked Hyprland in tidewm's session:" >&2
+        cat "$tmp/reports" >&2
+        exit 1
+    fi
+    if grep 'quickshell\.I3\.ipc: Received unknown event' "$log" >"$tmp/reports"; then
+        echo "FAIL: $_what couldn't read one of the stand-in tidewm's events:" >&2
         cat "$tmp/reports" >&2
         exit 1
     fi

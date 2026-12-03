@@ -617,8 +617,15 @@ elif test -n "\$SWAYSOCK" && test "\$1" = -p; then
     tide-msg --type get_inputs >/dev/null 2>&1
 elif test -n "\$SWAYSOCK"; then
     python3 "\$(dirname "\$0")/tidewm_client.py" &
+    if test "\$1" = -c && ! test -e "\$(dirname "\$0")/tidewm-layout-deaf"; then
+        tide-msg --subscribe layout >/dev/null 2>&1 &
+    fi
     until test -e "\$XDG_RUNTIME_DIR/tidewm_client.ready"; do sleep 0.1; done
     rm "\$XDG_RUNTIME_DIR/tidewm_client.ready" || exit 1
+    if test "\$1" = -c && ! test -e "\$(dirname "\$0")/tidewm-layout-deaf"; then
+        until test -e "\$XDG_RUNTIME_DIR/tide_msg_sub.ready"; do sleep 0.1; done
+        rm "\$XDG_RUNTIME_DIR/tide_msg_sub.ready" || exit 1
+    fi
     if test "\$1" = -c; then
         if ! test -e "\$(dirname "\$0")/tidewm-treeless"; then
             tide-msg --type get_tree >/dev/null 2>&1 &
@@ -730,8 +737,8 @@ EOF
     # subscribes to workspaces and monitors, asks for both, and names home
     # in again as the shell does once tidewm has renamed it, unless
     # DIR/tidewm-keeps-rename is there; TidewmData subscribes to windows,
-    # workspaces and ticks, unless DIR/tidewm-deaf is there, and LayoutData
-    # to layouts, unless DIR/tidewm-layout-deaf is there. Each holds its
+    # workspaces and ticks, unless DIR/tidewm-deaf is there (LayoutData
+    # runs tide-msg --subscribe layout directly). Each holds its
     # connection, as Quickshell does, until qs is gone.
     cat >"$1/tidewm_client.py" <<'EOF'
 import os, socket, struct, sys, time
@@ -775,10 +782,6 @@ if not os.path.exists(os.path.join(here, "tidewm-deaf")):
     held.append(socket.socket(socket.AF_UNIX))
     held[-1].connect(os.environ["SWAYSOCK"])
     held[-1].sendall(message(2, '["window","workspace","tick"]'))
-if not os.path.exists(os.path.join(here, "tidewm-layout-deaf")):
-    held.append(socket.socket(socket.AF_UNIX))
-    held[-1].connect(os.environ["SWAYSOCK"])
-    held[-1].sendall(message(2, '["layout"]'))
 # A workspace key's command, from a pipe the fake qs writes it to: sent on
 # Quickshell's own connection, unless DIR/tidewm-keys-silent is there, and
 # then said to be sent on a second pipe, which the fake qs waits on.
@@ -808,7 +811,8 @@ while os.getppid() == parent:
     time.sleep(0.1)
 EOF
     # tide-msg as the go stub builds it: as the real one, it asks tidewm at
-    # SWAYSOCK one thing, prints a query's reply, and exits 1 for a command
+    # SWAYSOCK one thing, prints a query's reply, follows --subscribe
+    # events until tidewm closes the socket, and exits 1 for a command
     # tidewm refused, so a stand-in that doesn't answer at once hangs it.
     cat >"$1/tide_msg.py" <<'EOF'
 import json, os, socket, struct, sys
@@ -821,7 +825,9 @@ if args == ["--outdated"]:
     sys.exit(1)
 if args[:1] == ["--if-current"]:
     args = args[1:]
-if args[:1] == ["--type"] and len(args) == 2 and args[1] in queries:
+if args[:1] == ["--subscribe"] and len(args) == 2:
+    kind, payload = 2, json.dumps(args[1].split(","))
+elif args[:1] == ["--type"] and len(args) == 2 and args[1] in queries:
     kind, payload = queries[args[1]], ""
 else:
     kind, payload = 0, " ".join(args[1:] if args[:1] == ["--"] else args)
@@ -829,6 +835,8 @@ conn = socket.socket(socket.AF_UNIX)
 conn.connect(os.environ["SWAYSOCK"])
 data = payload.encode()
 conn.sendall(b"i3-ipc" + struct.pack("=II", len(data), kind) + data)
+if kind == 2 and os.environ.get("XDG_RUNTIME_DIR"):
+    open(os.path.join(os.environ["XDG_RUNTIME_DIR"], "tide_msg_sub.ready"), "w").close()
 def read(n):
     data = b""
     while len(data) < n:
@@ -839,6 +847,16 @@ def read(n):
     return data
 size, _ = struct.unpack("=II", read(14)[6:])
 reply = read(size).decode()
+if kind == 2:
+    if not json.loads(reply).get("success"):
+        sys.exit("tide-msg: refused")
+    while True:
+        try:
+            hdr = read(14)
+        except SystemExit:
+            sys.exit(0)
+        sz, _ = struct.unpack("=II", hdr[6:])
+        print(read(sz).decode(), flush=True)
 if kind != 0:
     print(reply)
     sys.exit(0)
@@ -1996,6 +2014,14 @@ stubs "$tmp/tidewm-layout-deaf" "exit 0" "$loaded"
 run "$tmp/tidewm-layout-deaf"
 check "a shell that never listens for tidewm's layout events fails" test "$code" -ne 0
 check "and says so" contains "$out" "the shell never listened for the stand-in tidewm's layout events"
+}
+
+case_135() {
+stubs "$tmp/tidewm-unknown-event" "exit 0" "$loaded"
+echo "  WARN quickshell.I3.ipc: Received unknown event" >"$tmp/tidewm-unknown-event/load-shell.txt" || exit 1
+run "$tmp/tidewm-unknown-event"
+check "a shell whose I3 module drops an unknown tidewm event fails" test "$code" -ne 0
+check "and says so" contains "$out" "the shell couldn't read one of the stand-in tidewm's events:"
 }
 
 case_111() {
