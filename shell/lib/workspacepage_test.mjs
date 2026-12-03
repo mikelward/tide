@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    editedList, editedWorkspace, itemNote, movedItem, renamedStanding, withAskForName, withItem, withoutItem, withoutPinned, withPinned,
+    editedList, editedWorkspace, itemNote, movedItem, openAdHoc, renamedStanding, withAskForName, withItem, withoutItem, withoutPinned, withPinned,
     workspaceHeading,
 } from "./workspacepage.mjs";
 import { loadWorkspaceSettings, workspaceSetting } from "./workspacenames.mjs";
@@ -102,4 +102,14 @@ test("renaming a standing workspace updates standing, carries over workspaceSett
     assert.match(renamedStanding(SHARED, null, 1, "re", "bad@name").error, /can't have/);
     assert.match(renamedStanding(SHARED, null, 1, "re", "   ").error, /needs a name/);
     assert.match(renamedStanding(SHARED, null, 0, "re", "read").error, /entry 1 isn't re/);
+});
+
+test("openAdHoc returns non-standing live workspaces in order, ignoring case and deduplicating", () => {
+    const ordered = [
+        { name: "in" }, { name: "RE" }, { name: "fa" }, { name: "notes" }, { name: "FA" }, { name: "2" }, { name: "" }, null,
+    ];
+    assert.deepEqual(openAdHoc(ordered, ["in", "re", "oc"]), ["fa", "notes", "2"]);
+    assert.deepEqual(openAdHoc(["in", "fa", "notes"], ["IN"]), ["fa", "notes"]);
+    assert.deepEqual(openAdHoc([], ["in"]), []);
+    assert.deepEqual(openAdHoc(null, null), []);
 });

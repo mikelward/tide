@@ -26,6 +26,7 @@ import "lib/settings.mjs" as Settings
 import "lib/status.mjs" as Status
 import "lib/workspacenames.mjs" as Names
 import "lib/workspacepage.mjs" as WsPage
+import "lib/workspaces.mjs" as Ws
 
 // The settings panel (SPEC.md §16), centered on the focused monitor over a
 // dimmed backdrop, as the launcher is: the pages down the side, the one
@@ -392,6 +393,9 @@ PanelWindow {
         }
         function renameStandingWorkspace(oldName: string, newName: string): string {
             return WorkspacesData.renameStanding(undefined, oldName, newName);
+        }
+        function renameLiveWorkspace(oldName: string, newName: string): string {
+            return WorkspacesData.renameLive(oldName, newName);
         }
         // One workspace's own settings, as the Workspaces page sets them:
         // `qs -c tide ipc call settings setWorkspaceAskForName re true`,
@@ -4261,15 +4265,30 @@ PanelWindow {
 
                         property string refused: ""
                         property int editingStanding: -1
+                        property string editingAdHoc: ""
+                        property string editingAdHocDraft: ""
+                        readonly property var adHocWorkspaces: WsPage.openAdHoc(
+                            Ws.workspaceOrder(Compositor.workspaces, WorkspacesData.standing),
+                            WorkspacesData.standing
+                        )
 
                         function changed(error) {
                             refused = error;
                             root.report(error);
                         }
 
+                        onAdHocWorkspacesChanged: {
+                            if (editingAdHoc !== "" && adHocWorkspaces.indexOf(editingAdHoc) < 0) {
+                                editingAdHoc = "";
+                                editingAdHocDraft = "";
+                            }
+                        }
+
                         onVisibleChanged: {
                             refused = "";
                             editingStanding = -1;
+                            editingAdHoc = "";
+                            editingAdHocDraft = "";
                         }
                         visible: root.current.id === "workspaces"
                         width: parent.width
@@ -4382,6 +4401,8 @@ PanelWindow {
                                                 next: 1
                                                 onActivated: {
                                                     workspacesPage.refused = "";
+                                                    workspacesPage.editingAdHoc = "";
+                                                    workspacesPage.editingAdHocDraft = "";
                                                     workspacesPage.editingStanding = wsItem.index;
                                                     renameField.text = wsItem.modelData;
                                                     renameField.selectAll();
@@ -4396,6 +4417,8 @@ PanelWindow {
                                                 next: Math.max(0, wsItem.index - 1)
                                                 onActivated: {
                                                     workspacesPage.editingStanding = -1;
+                                                    workspacesPage.editingAdHoc = "";
+                                                    workspacesPage.editingAdHocDraft = "";
                                                     workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, -1));
                                                 }
                                             }
@@ -4407,6 +4430,8 @@ PanelWindow {
                                                 next: Math.min(wsList.items.length - 1, wsItem.index + 1)
                                                 onActivated: {
                                                     workspacesPage.editingStanding = -1;
+                                                    workspacesPage.editingAdHoc = "";
+                                                    workspacesPage.editingAdHocDraft = "";
                                                     workspacesPage.changed(WorkspacesData.moveItem(wsList.modelData.key, wsItem.index, wsItem.modelData, 1));
                                                 }
                                             }
@@ -4417,6 +4442,8 @@ PanelWindow {
                                                 next: 1
                                                 onActivated: {
                                                     workspacesPage.editingStanding = -1;
+                                                    workspacesPage.editingAdHoc = "";
+                                                    workspacesPage.editingAdHocDraft = "";
                                                     workspacesPage.changed(WorkspacesData.removeItem(wsList.modelData.key, wsItem.index, wsItem.modelData));
                                                 }
                                             }
@@ -4471,6 +4498,133 @@ PanelWindow {
                                                 color: Theme.fgFaint
                                                 font.family: Theme.font
                                                 font.pixelSize: 13
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Column {
+                                    visible: wsList.modelData.key === "standing" && workspacesPage.adHocWorkspaces.length > 0
+                                    width: wsList.width
+                                    spacing: 2
+
+                                    Heading {
+                                        text: WsPage.OPEN_HEADING
+                                    }
+
+                                    Repeater {
+                                        model: wsList.modelData.key === "standing" ? workspacesPage.adHocWorkspaces : []
+
+                                        Item {
+                                            id: wsAdHoc
+
+                                            required property string modelData
+                                            readonly property bool editing: workspacesPage.editingAdHoc === wsAdHoc.modelData
+
+                                            width: wsList.width
+                                            implicitHeight: 32
+
+                                            Text {
+                                                visible: !wsAdHoc.editing
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 10
+                                                anchors.right: adHocButtons.left
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                elide: Text.ElideRight
+                                                textFormat: Text.PlainText
+                                                text: wsAdHoc.modelData
+                                                color: Theme.fg
+                                                font.family: Theme.font
+                                                font.pixelSize: 13
+                                            }
+
+                                            Rectangle {
+                                                visible: wsAdHoc.editing
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 6
+                                                anchors.right: adHocButtons.left
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                height: 26
+                                                radius: 6
+                                                color: Theme.surface2
+                                                border.width: adHocRenameField.activeFocus ? 1 : 0
+                                                border.color: Theme.accent
+
+                                                TextInput {
+                                                    id: adHocRenameField
+
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 8
+                                                    anchors.rightMargin: 8
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    clip: true
+                                                    color: Theme.fg
+                                                    selectionColor: Theme.accentBg
+                                                    font.family: Theme.font
+                                                    font.pixelSize: 13
+                                                    maximumLength: 256
+                                                    validator: RegularExpressionValidator {
+                                                        regularExpression: /[^"'`\\@\x00-\x1f\x7f]*/
+                                                    }
+                                                    Component.onCompleted: {
+                                                        if (wsAdHoc.editing) {
+                                                            text = workspacesPage.editingAdHocDraft;
+                                                            Qt.callLater(() => {
+                                                                if (wsAdHoc.editing) {
+                                                                    adHocRenameField.forceActiveFocus();
+                                                                    adHocRenameField.cursorPosition = adHocRenameField.text.length;
+                                                                }
+                                                            });
+                                                        }
+                                                    }
+                                                    onTextEdited: {
+                                                        if (wsAdHoc.editing) {
+                                                            workspacesPage.editingAdHocDraft = text;
+                                                        }
+                                                    }
+                                                    onAccepted: {
+                                                        const error = WorkspacesData.renameLive(wsAdHoc.modelData, text);
+                                                        workspacesPage.changed(error);
+                                                        if (error === "") {
+                                                            workspacesPage.editingAdHoc = "";
+                                                            workspacesPage.editingAdHocDraft = "";
+                                                            keys.forceActiveFocus();
+                                                        }
+                                                    }
+                                                    Keys.onEscapePressed: {
+                                                        workspacesPage.editingAdHoc = "";
+                                                        workspacesPage.editingAdHocDraft = "";
+                                                        workspacesPage.refused = "";
+                                                        keys.forceActiveFocus();
+                                                    }
+                                                }
+                                            }
+
+                                            Row {
+                                                id: adHocButtons
+
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 4
+
+                                                StepButton {
+                                                    visible: !wsAdHoc.editing
+                                                    name: "document-edit-symbolic"
+                                                    value: 0
+                                                    next: 1
+                                                    onActivated: {
+                                                        workspacesPage.refused = "";
+                                                        workspacesPage.editingStanding = -1;
+                                                        workspacesPage.editingAdHocDraft = wsAdHoc.modelData;
+                                                        workspacesPage.editingAdHoc = wsAdHoc.modelData;
+                                                        adHocRenameField.text = wsAdHoc.modelData;
+                                                        adHocRenameField.selectAll();
+                                                        adHocRenameField.forceActiveFocus();
+                                                    }
+                                                }
                                             }
                                         }
                                     }

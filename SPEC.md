@@ -1925,12 +1925,12 @@ in how long they last and what stays visible:
   standing workspace) through tide updates `standing` first, moves its
   `workspaceSettings` entry, and renames the live workspace (every monitor
   part and any minimized-window workspace).
-- **Renaming a workspace.** Each standing workspace on the Workspaces
-  settings page has an edit pencil to the right of its name for inline
-  renaming, and the launcher's **Rename workspace** action renames the
-  current workspace (standing or ad-hoc, on Hyprland, tidewm/tidesway, or
-  Plasma) through the name prompt, refusing invalid or colliding names
-  while allowing case-only renames.
+- **Renaming a workspace.** Each standing workspace and each open ad-hoc
+  workspace on the Workspaces settings page has an edit pencil to the right
+  of its name for inline renaming, and the launcher's **Rename workspace**
+  action renames the current workspace (standing or ad-hoc, on Hyprland,
+  tidewm/tidesway, or Plasma) through the name prompt, refusing invalid or
+  colliding names while allowing case-only renames.
 - A list of apps lives there, set in `workspaces.json` (`inApps`, §16).
   `conf`'s shared list is `scripts`' launchers for mail, chat, calendar
   and music: `gmail`, `google-chat`, `google-calendar`, `youtube-music`.
