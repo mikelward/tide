@@ -1,7 +1,7 @@
 // Tests for compositor.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isTidewm, isTidesway, screenNamed, tidewmWorkspaces, tidewmCurrent, tidewmMonitors, tidewmWorkspaceEvent, tidewmGoTo, tidewmRename, tidewmKeepHome, tidewmRelease, startedHome } from "./compositor.mjs";
+import { isTidewm, isTidesway, screenNamed, tidewmWorkspaces, tidewmCurrent, tidewmMonitors, tidewmWorkspaceEvent, tidewmNeedsRefresh, tidewmGoTo, tidewmRename, tidewmKeepHome, tidewmRelease, startedHome } from "./compositor.mjs";
 import { workspaceOrder } from "./workspaces.mjs";
 
 test("tidesway's session is the one that names tidesway, beside tidewm", () => {
@@ -95,6 +95,33 @@ test("other workspace events, and what doesn't parse, are nothing", () => {
     assert.equal(tidewmWorkspaceEvent(JSON.stringify({ change: "init", current: null })), null);
     assert.equal(tidewmWorkspaceEvent("{not json"), null);
     assert.equal(tidewmWorkspaceEvent(""), null);
+});
+
+test("output changes other than focus refresh tidewm's workspaces", () => {
+    assert.equal(tidewmNeedsRefresh("output", JSON.stringify({ change: "unspecified" }), listed), true);
+    assert.equal(tidewmNeedsRefresh("output", { change: "unspecified" }, listed), true);
+    assert.equal(tidewmNeedsRefresh("output", JSON.stringify({ change: "focus", output: "DP-1" }), listed), false);
+});
+
+test("workspace rename and events for unlisted workspaces refresh tidewm's list", () => {
+    const ev = (change, name) => JSON.stringify({ change, current: name === null ? null : { id: 30, name } });
+    assert.equal(tidewmNeedsRefresh("workspace", ev("rename", "inbox"), listed), true);
+    assert.equal(tidewmNeedsRefresh("workspace", ev("focus", "fa"), listed), true, "missing workspace on focus");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("urgent", "fa"), listed), true, "missing workspace on urgent");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("move", "fa"), listed), true, "missing workspace on move");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("focus", "in"), listed), false, "already listed");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("urgent", "re"), listed), false, "already listed");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("move", "1"), listed), false, "already listed");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("init", "fa"), listed), false, "Quickshell inserts on init");
+    assert.equal(tidewmNeedsRefresh("workspace", ev("empty", "fa"), listed), false);
+});
+
+test("other events and malformed payloads don't trigger a workspace refresh", () => {
+    assert.equal(tidewmNeedsRefresh("window", JSON.stringify({ change: "focus" }), listed), false);
+    assert.equal(tidewmNeedsRefresh("workspace", JSON.stringify({ change: "focus", current: null }), listed), false);
+    assert.equal(tidewmNeedsRefresh("workspace", JSON.stringify({ change: "focus", current: { name: "" } }), listed), false);
+    assert.equal(tidewmNeedsRefresh("workspace", "{not json", listed), false);
+    assert.equal(tidewmNeedsRefresh("output", null, listed), false);
 });
 
 test("going to a workspace names it whole", () => {
