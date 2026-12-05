@@ -39,6 +39,10 @@ Singleton {
         address: w.address,
         workspace: w.workspace,
         app: w.app,
+        // The compositor's own flag: the app asked for this window
+        // itself, so its notifications mark only such windows
+        // (Ws.updateMarks's "notified").
+        urgent: w.urgent === true,
         // Lower is more recent (Notes.siteWindowClasses, Ws.focusRank).
         focus: Ws.focusRank(root.focusOrder, w.address, w.focusHistoryID),
     }))

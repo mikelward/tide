@@ -5688,7 +5688,8 @@ to be focused.
   an activation without a grant or when its guard holds it, and sends an
   `urgent` window event (tidewm's `docs/ipc.md`). It has no
   `focus_on_activate`: an activation only marks. The shell reads each
-  mark as the guard's, lasting until the window is focused. Marks from
+  mark as the guard's, lasting until the window is focused, and as
+  `urgent>>ADDRESS`, the app naming its window (below). Marks from
   notifications stay the shell's own; nothing is sent to tidewm.
 - **An unread count isn't attention.** A title's count, such as Gmail's
   "(3) Inbox", rises with every message, wanted or not. A window wants
@@ -5700,7 +5701,7 @@ to be focused.
 
   | Client | Raises urgency on Wayland? |
   |---|---|
-  | kitty (bell, with `window_alert_on_bell`) | yes: it activates with a token |
+  | kitty (bell, with `window_alert_on_bell`) | yes: it activates with a token. conf's kitty rings the bell in the window that sent each desktop notification (`notifications.py`) |
   | Chrome/Chromium, native Wayland | **no**. Its "flash frame" is a no-op outside X11, so Meet and Chat windows won't flag new messages. It does activate on a notification click. |
   | GTK 3 urgency hint | no (a stub on Wayland). `present()` activates. |
   | GTK 4 | the urgency API was removed |
@@ -5733,8 +5734,13 @@ to be focused.
   - An installed web app's class is `chrome-<app id>-Default`, which names
     no site, so its notifications are treated like a tab's. Installed apps
     aren't used today.
-  - If the app then activates one window (`urgent>>ADDRESS`), that window's
-    own mark replaces the app-wide one.
+  - If the app activates one window (`urgent>>ADDRESS`, or tidewm's
+    `urgent` event), that window's own mark replaces the app-wide one,
+    whether the activation comes before the notification or after: a
+    notification from an app with a window already urgent marks only
+    that window. A notification from kitty names no window, so conf's
+    kitty rings the sending window's bell, which activates it, and only
+    that kitty window is marked.
 - **What you see.**
   - The workspace keeps its normal chip (lifting an empty one to the
     occupied fill) and shows each marked window's icon in a 2 px amber
