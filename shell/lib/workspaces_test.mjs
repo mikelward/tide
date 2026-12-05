@@ -383,14 +383,35 @@ test("focusing a marked window clears the marks that covered it", () => {
 test("the app's activation replaces its app-wide mark, whatever came first", () => {
     const activated = updateMarks(notified(), { type: "activated", app: "nautilus" });
     unmarked(activated);
-    // A notification after an activation marks the app again, though the
-    // activated window is still flagged urgent.
+    // A notification after an activation marks only the window that
+    // activated, which is still flagged urgent.
     const windows = nautilus.map((w) => (w.address === "n3" ? { ...w, urgent: true } : w));
     const again = updateMarks(activated, { type: "notified", id: 2, app: "nautilus", windows, visible: new Set([2]) });
-    assert.deepEqual(marked(again, windows), ["n2", "n3"]);
+    assert.deepEqual(marked(again, windows), ["n3"]);
+    assert.deepEqual(marked(updateMarks(again, { type: "focused", address: "n3" }), nautilus), [],
+        "focusing it clears the notification's mark too");
     // A notification naming its window isn't app-wide, so activation keeps it.
     const named = updateMarks(NO_MARKS, { type: "notified", id: 3, app: "nautilus", address: "n2", windows: nautilus, visible: new Set([2]) });
     assert.deepEqual(marked(updateMarks(named, { type: "activated", app: "nautilus" })), ["n2"]);
+});
+
+// conf's kitty rings the bell in the window that sent a notification, so
+// kitty asks to activate that window, whichever reaches the shell first.
+test("a kitty notification marks only the window whose bell rang, not every kitty window", () => {
+    const kitty = [win("k1", 3, "kitty"), win("k2", 4, "kitty"), win("k3", 5, "kitty"), win("c", 6, "chrome")];
+    const rang = kitty.map((w) => (w.address === "k2" ? { ...w, urgent: true } : w));
+    const note = (marks, windows) => updateMarks(marks, { type: "notified", id: 1, app: "kitty", windows, visible: new Set([2]) });
+    // The bell's activation first, then the notification.
+    assert.deepEqual(marked(note(NO_MARKS, rang), rang), ["k2"]);
+    // The notification first: every kitty window until the activation.
+    const first = note(NO_MARKS, kitty);
+    assert.deepEqual(marked(first, kitty), ["k1", "k2", "k3"]);
+    assert.deepEqual(marked(updateMarks(first, { type: "activated", app: "kitty" }), rang), ["k2"]);
+    // An app that asked for none of its windows still marks them all.
+    assert.deepEqual(marked(note(NO_MARKS, kitty), kitty), ["k1", "k2", "k3"]);
+    // A window that rang on screen marks nothing more.
+    const onScreen = kitty.map((w) => (w.address === "k1" ? { ...w, workspace: 2, urgent: true } : w));
+    assert.deepEqual(order(note(NO_MARKS, onScreen), onScreen), []);
 });
 
 test("dismissing a notification clears just its marks", () => {

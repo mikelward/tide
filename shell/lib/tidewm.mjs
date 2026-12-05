@@ -118,9 +118,13 @@ export function asksForTree(type, data) {
 // closed, and one tidewm marks urgent, which is its focus guard
 // holding the window, as Hyprland's tide-attention says, or the window
 // asking for focus. tidewm doesn't tell the two apart, so it's "guarded"
-// either way: its mark lasts until the window is focused. [] for any
-// other event, and for urgency taken away, which focusing the window
-// does and which clears the mark anyway.
+// either way: its mark lasts until the window is focused. It's also
+// "urgent", as Hyprland's urgent>>ADDRESS is: the app naming the window
+// it means, so its app-wide notification marks give way (MarkData turns
+// it into "activated"). A window the guard holds as it opens does that
+// too, which only drops the app's app-wide marks for one of its own. []
+// for any other event, and for urgency taken away, which focusing the
+// window does and which clears the mark anyway.
 export function markEvents(data) {
     const event = parsed(data);
     const con = event?.container;
@@ -134,7 +138,7 @@ export function markEvents(data) {
     case "close":
         return [{ type: "closed", address }];
     case "urgent":
-        return con.urgent === true ? [{ type: "guarded", address }] : [];
+        return con.urgent === true ? [{ type: "guarded", address }, { type: "urgent", address }] : [];
     default:
         return [];
     }

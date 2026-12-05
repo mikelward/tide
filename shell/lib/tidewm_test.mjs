@@ -148,8 +148,9 @@ test("a window focused or closed is a mark event, as Hyprland's are", () => {
     assert.deepEqual(markEvents(event("close", con(10))), [{ type: "closed", address: "10" }]);
 });
 
-test("a window tidewm marks urgent is the guard's, until it's focused", () => {
-    assert.deepEqual(markEvents(event("urgent", con(10, { urgent: true }))), [{ type: "guarded", address: "10" }]);
+test("a window tidewm marks urgent is the guard's, until it's focused, and replaces its app's app-wide marks", () => {
+    assert.deepEqual(markEvents(event("urgent", con(10, { urgent: true }))),
+        [{ type: "guarded", address: "10" }, { type: "urgent", address: "10" }]);
     assert.deepEqual(markEvents(event("urgent", con(10, { urgent: false }))), [], "urgency taken away, as focusing does");
 });
 

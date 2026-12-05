@@ -52,7 +52,8 @@ export const NO_MARKS = Object.freeze({
 //
 //   {type: "notified", id, app, windows, visible}  an app-wide mark: the
 //       app's windows on workspaces not on screen right now (`visible` is a
-//       Set of workspace IDs), and only those, until it clears. A
+//       Set of workspace IDs), and only those, until it clears, or just
+//       those of them already `urgent`, if any is (noteTargets). A
 //       replacement (the same ID again) keeps what it marked before.
 //   {type: "notified", id, app, address, windows, visible}  a notification
 //       naming its window: marked only if that window's workspace isn't on
@@ -115,9 +116,7 @@ export function updateMarks(marks, event) {
         // A muted app's window is never a target, so it never holds a
         // mark to come back when it's unmuted (SPEC.md §9, Muted apps).
         const windows = event.windows.filter((w) => !windowMuted(w.app, event.muted));
-        const hidden = event.address !== undefined
-            ? windows.filter((w) => w.address === event.address && !event.visible.has(w.workspace))
-            : windows.filter((w) => anyApp(event.app, w.app) && !event.visible.has(w.workspace));
+        const hidden = noteTargets(event, windows).filter((w) => !event.visible.has(w.workspace));
         const kept = Object.assign({}, old?.marks ?? {});
         // It keeps what it marked before, under the app it names now, and
         // what was attended to.
@@ -179,6 +178,20 @@ export function updateMarks(marks, event) {
     next.notes = fromEntries(Object.entries(next.notes)
         .filter(([, note]) => Object.values(note.marks).some((m) => noteMarkStands(note, m))));
     return next;
+}
+
+// The windows a notification is about: the one it names, else its app's.
+// An app that has itself asked for one of its windows (its urgent flag
+// is up: it activated, or rang a bell, which conf's kitty does for each
+// notification it sends) has said which it means, so only those, whether
+// that came before the notification or after (an "activated" event).
+function noteTargets(event, windows) {
+    if (event.address !== undefined) {
+        return windows.filter((w) => w.address === event.address);
+    }
+    const app = windows.filter((w) => anyApp(event.app, w.app));
+    const asked = app.filter((w) => w.urgent === true);
+    return asked.length > 0 ? asked : app;
 }
 
 // When an entry `covers` (given a one-entry list) was last added to the
