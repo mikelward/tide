@@ -1,7 +1,7 @@
 // Tests for tabs.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activateLine, applied, parseLine, placed, tabRows, tabsNote, titleMatches } from "./tabs.mjs";
+import { activateLine, applied, parseLine, placed, siteAddresses, tabRows, tabsNote, titleMatches } from "./tabs.mjs";
 import { windowRows } from "./switcher.mjs";
 
 const CHROME = {
@@ -117,4 +117,90 @@ test("the tab says why no browser tabs are listed", () => {
     assert.match(tabsNote(false, {}), /tide-tabs isn't running/);
     assert.match(tabsNote(true, {}), /no browser has the tide connector or tide for Chrome/);
     assert.equal(tabsNote(true, applied({}, CHROME)), "");
+});
+
+test("siteAddresses finds only the browser windows holding a tab on that site", () => {
+    const b = applied(
+        applied({}, {
+            type: "tabs",
+            source: "1",
+            browser: "Google Chrome",
+            windows: [
+                { id: 1, title: "Docs", tabs: [{ id: 11, title: "Docs", url: "https://docs.example.com/", active: true }] },
+                { id: 2, title: "App", tabs: [
+                    { id: 21, title: "App", url: "https://app.example.com:8443/chat", active: true },
+                    { id: 22, title: "News", url: "https://news.example.org/", active: false },
+                ] },
+                { id: 3, title: "Other", tabs: [{ id: 31, title: "Other", url: "https://sub.app.example.com/", active: true }] },
+            ],
+        }),
+        {
+            type: "tabs",
+            source: "2",
+            browser: "Brave",
+            windows: [
+                { id: 4, title: "Brave App", tabs: [{ id: 41, title: "Brave App", url: "https://app.example.com/", active: true }] },
+            ],
+        },
+    );
+    const windows = [
+        { address: "w1", title: "Docs - Google Chrome", app: "google-chrome", focus: 0 },
+        { address: "w2", title: "App - Google Chrome", app: "google-chrome", focus: 3 },
+        { address: "w3", title: "Other - Google Chrome", app: "google-chrome", focus: 1 },
+        { address: "w4", title: "Brave App - Brave", app: "brave-browser", focus: 2 },
+        { address: "wa", title: "App", app: "chrome-other.example.com__-Default", focus: 0 },
+    ];
+    const isChromeWin = (app) => app === "google-chrome";
+    // Subdomain matches, ordered most recently focused first, ignoring Brave and --app windows.
+    assert.deepEqual(siteAddresses("app.example.com", b, windows, "chrome", isChromeWin), ["w3", "w2"]);
+    assert.deepEqual(siteAddresses("docs.example.com", b, windows, "chrome", isChromeWin), ["w1"]);
+    assert.deepEqual(siteAddresses("app.example.com", b, windows, "brave", (app) => app === "brave-browser"), ["w4"]);
+    // Partial host suffix doesn't match.
+    assert.deepEqual(siteAddresses("ample.com", b, windows, "chrome", isChromeWin), []);
+    // Missing site or browser gives [].
+    assert.deepEqual(siteAddresses("none.example.com", b, windows, "chrome", isChromeWin), []);
+    assert.deepEqual(siteAddresses(null, b, windows, "chrome", isChromeWin), []);
+    assert.deepEqual(siteAddresses("app.example.com", {}, windows, "chrome", isChromeWin), []);
+});
+
+test("siteAddresses still finds a matching window whose title just changed in the gather window", () => {
+    const b = applied({}, {
+        type: "tabs",
+        source: "1",
+        browser: "Google Chrome",
+        windows: [
+            { id: 1, title: "Docs", tabs: [{ id: 11, title: "Docs", url: "https://docs.example.com/", active: true }] },
+            { id: 2, title: "App", tabs: [{ id: 21, title: "App", url: "https://app.example.com/", active: true }] },
+            { id: 3, title: "Mail", tabs: [{ id: 31, title: "Mail", url: "https://mail.example.com/", active: true }] },
+        ],
+    });
+    // Window w2 just prefixed "(1) " to its title as the notification fired, before the extension sent the update.
+    const windows = [
+        { address: "w1", title: "Docs - Google Chrome", app: "google-chrome", focus: 0 },
+        { address: "w2", title: "(1) App - Google Chrome", app: "google-chrome", focus: 2 },
+        { address: "w3", title: "Mail - Google Chrome", app: "google-chrome", focus: 1 },
+    ];
+    assert.deepEqual(siteAddresses("app.example.com", b, windows, "chrome", (app) => app === "google-chrome"), ["w2"]);
+});
+
+test("siteAddresses includes both windows when two share an active tab title, still excluding others", () => {
+    const b = applied({}, {
+        type: "tabs",
+        source: "1",
+        browser: "Google Chrome",
+        windows: [
+            { id: 1, title: "New Tab", tabs: [{ id: 11, title: "New Tab", url: "chrome://newtab/", active: true }] },
+            { id: 2, title: "New Tab", tabs: [
+                { id: 21, title: "New Tab", url: "chrome://newtab/", active: true },
+                { id: 22, title: "App", url: "https://app.example.com/", active: false },
+            ] },
+            { id: 3, title: "Docs", tabs: [{ id: 31, title: "Docs", url: "https://docs.example.com/", active: true }] },
+        ],
+    });
+    const windows = [
+        { address: "w1", title: "New Tab - Google Chrome", app: "google-chrome", focus: 1 },
+        { address: "w2", title: "New Tab - Google Chrome", app: "google-chrome", focus: 0 },
+        { address: "w3", title: "Docs - Google Chrome", app: "google-chrome", focus: 2 },
+    ];
+    assert.deepEqual(siteAddresses("app.example.com", b, windows, "chrome", (app) => app === "google-chrome"), ["w2", "w1"]);
 });

@@ -414,6 +414,40 @@ test("a kitty notification marks only the window whose bell rang, not every kitt
     assert.deepEqual(order(note(NO_MARKS, onScreen), onScreen), []);
 });
 
+test("a notification naming candidate window addresses marks only those windows, not every one of the app", () => {
+    const chrome = [
+        win("c1", 2, "google-chrome"),
+        win("c2", 3, "google-chrome"),
+        win("c3", 4, "google-chrome"),
+        win("c4", 5, "google-chrome"),
+    ];
+    // One matching hidden window: only its workspace turns urgent.
+    const oneWin = updateMarks(NO_MARKS, {
+        type: "notified", id: 1, app: ["google-chrome"], addresses: ["c2"], windows: chrome, visible: new Set([2]),
+    });
+    assert.deepEqual(marked(oneWin, chrome), ["c2"]);
+    // Single-window match is direct, so an unrelated Chrome window activating keeps it.
+    assert.deepEqual(marked(updateMarks(oneWin, { type: "activated", app: "google-chrome" }), chrome), ["c2"]);
+    // Focusing it clears its mark.
+    assert.deepEqual(marked(updateMarks(oneWin, { type: "focused", address: "c2", app: "google-chrome" }), chrome), []);
+    // Matching window on the visible workspace marks no hidden Chrome workspace.
+    const visibleWin = updateMarks(NO_MARKS, {
+        type: "notified", id: 2, app: ["google-chrome"], addresses: ["c1"], windows: chrome, visible: new Set([2]),
+    });
+    assert.deepEqual(marked(visibleWin, chrome), []);
+    // Two matching windows: only those two, and an activation narrows them.
+    const twoWins = updateMarks(NO_MARKS, {
+        type: "notified", id: 3, app: ["google-chrome"], addresses: ["c2", "c3"], windows: chrome, visible: new Set([2]),
+    });
+    assert.deepEqual(marked(twoWins, chrome), ["c2", "c3"]);
+    assert.deepEqual(marked(updateMarks(twoWins, { type: "activated", app: "google-chrome" }), chrome), []);
+    // Muted app isn't marked even when named by addresses.
+    const muted = updateMarks(NO_MARKS, {
+        type: "notified", id: 4, app: ["google-chrome"], addresses: ["c2"], windows: chrome, visible: new Set([2]), muted: ["google-chrome"],
+    });
+    assert.deepEqual(marked(muted, chrome, ["google-chrome"]), []);
+});
+
 test("dismissing a notification clears just its marks", () => {
     unmarked(updateMarks(notified(), { type: "dismissed", id: 1 }));
     // One naming its window, while the guard marked the same window too.

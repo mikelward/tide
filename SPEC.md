@@ -5730,7 +5730,14 @@ to be focused.
     whose desktop entry is Chrome's or Chromium's, and only that browser's
     windows. Another app naming a host marks its own windows.
   - A notification from a site with no `--app` window open (a tab in an
-    ordinary window) marks every ordinary Chrome window, as before.
+    ordinary window) narrows to the browser window(s) holding a tab on
+    that site when `tide-tabs` (§8.3) is connected (including a window
+    whose title just changed in the connector's gather window, by
+    excluding browser windows already placed without that site). Only
+    when no open tab matches or `tide-tabs` isn't connected does it fall
+    back to marking every ordinary window of the browser. Clicking a gone
+    notification in the center focuses the most recently focused matching
+    window the same way.
   - An installed web app's class is `chrome-<app id>-Default`, which names
     no site, so its notifications are treated like a tab's. Installed apps
     aren't used today.

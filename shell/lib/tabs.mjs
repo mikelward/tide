@@ -148,6 +148,99 @@ function hostOf(url) {
     return m ? m[1] : "";
 }
 
+// The lowercase host of an http(s) tab URL, without any userinfo or port,
+// or "" for any other URL (chrome://, about:, file://).
+function tabHost(url) {
+    const m = /^https?:\/\/(?:[^/?#@]*@)?([^/?#:]+)(?::\d+)?(?:[/?#]|$)/i.exec(String(url ?? ""));
+    return m ? m[1].toLowerCase() : "";
+}
+
+// Which browser family a connector's `browser` display name belongs to
+// (connector/bridge.js's browserName), or "".
+function browserFamily(name) {
+    const n = String(name ?? "").toLowerCase();
+    if (n.includes("chromium")) {
+        return "chromium";
+    }
+    if (n.includes("brave")) {
+        return "brave";
+    }
+    if (n.includes("edge")) {
+        return "edge";
+    }
+    if (n.includes("vivaldi")) {
+        return "vivaldi";
+    }
+    if (n.includes("opera")) {
+        return "opera";
+    }
+    return n.includes("chrom") ? "chrome" : "";
+}
+
+// The compositor window addresses of `browser` ("chrome", "chromium",
+// "brave", …) holding an open tab on `site` (or one of its subdomains),
+// from `browsers` (TabsData's) and `windows` ([{address, title, app,
+// focus}]), most recently focused first. `windowApps(app)`, when given,
+// limits matching and unplaced fallback to normal windows of that
+// browser, so an `--app` window never claims a normal window's tabs.
+// Every candidate whose title matches a browser window with that site
+// counts (two windows both showing "New Tab" can't be told apart by
+// title), and if a matching browser window's title matched no candidate
+// (its title just changed in the connector's gather window), any
+// unclaimed normal window of that browser is included instead of falling
+// back to every window of the browser.
+export function siteAddresses(site, browsers, windows, browser = "chrome", windowApps = null) {
+    if (!site || !browsers || typeof browsers !== "object") {
+        return [];
+    }
+    const sources = Object.keys(browsers)
+        .filter((source) => browserFamily(browsers[source]?.browser) === browser)
+        .sort();
+    if (sources.length === 0) {
+        return [];
+    }
+    const list = Array.isArray(windows) ? windows : [];
+    const candidates = typeof windowApps === "function" ? list.filter((w) => windowApps(w.app)) : list;
+    const claimed = new Set();
+    const found = new Set();
+    let unplaced = false;
+    for (const source of sources) {
+        const b = browsers[source];
+        for (const bw of b.windows ?? []) {
+            const hits = candidates.filter((w) => titleMatches(w.title, bw.title, b.browser, w.app));
+            for (const w of hits) {
+                claimed.add(w.address);
+            }
+            const hasSite = (bw.tabs ?? []).some((t) => {
+                const host = tabHost(t.url);
+                return host !== "" && (host === site || host.endsWith("." + site));
+            });
+            if (!hasSite) {
+                continue;
+            }
+            if (hits.length > 0) {
+                for (const w of hits) {
+                    found.add(w.address);
+                }
+            } else {
+                unplaced = true;
+            }
+        }
+    }
+    if (unplaced && typeof windowApps === "function") {
+        for (const w of candidates) {
+            if (!claimed.has(w.address)) {
+                found.add(w.address);
+            }
+        }
+    }
+    const rank = {};
+    for (const w of list) {
+        rank[w.address] = Number.isInteger(w.focus) && w.focus >= 0 ? w.focus : Infinity;
+    }
+    return [...found].sort((a, b) => (rank[a] ?? Infinity) - (rank[b] ?? Infinity));
+}
+
 // What the Windows tab says about tabs, or "" when they're listed:
 // `running` is whether `tide-tabs serve` runs, `browsers` who's connected.
 export function tabsNote(running, browsers) {
