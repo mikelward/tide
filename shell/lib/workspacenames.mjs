@@ -68,6 +68,29 @@ export function normalizeAppId(id) {
     return String(id ?? "").trim().toLowerCase().replace(/\.desktop$/, "");
 }
 
+// Whether a window class and a notification's app name the same app, as
+// the focus guard matches them (hypr/tide/focus.lua's same_id):
+// case-insensitively, without a `.desktop` suffix, and with a bare name
+// matching the last part of a qualified one, so `nautilus` matches
+// `org.gnome.Nautilus`, while `org.example.chat` and `com.example.chat`
+// stay apart.
+export function sameApp(a, b) {
+    const x = normalizeAppId(a);
+    const y = normalizeAppId(b);
+    if (x === "" || y === "") {
+        return false;
+    }
+    if (x === y) {
+        return true;
+    }
+    const xBare = !x.includes(".");
+    if (xBare === !y.includes(".")) {
+        return false;
+    }
+    const [bare, qualified] = xBare ? [x, y] : [y, x];
+    return qualified.split(".").pop() === bare;
+}
+
 // Whether two names are the same workspace's: case doesn't count.
 export function sameName(a, b) {
     return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();

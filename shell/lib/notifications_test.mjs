@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { timeoutFor, MAX_SHOWN, stackHeight, withDraft, replyDraft, shown, syncKey, arrive, leave, grantId, clearsMarks, defaultAction, buttons, bodyStyled, iconFile, themedImageName, countdown, held, hold, release, restarted, due, nextDeadline, passesDnd, heldByDnd, ORIGIN_HINT, isChrome, originText, siteOf, siteFrom, siteWindowClasses, browserOf, targetApps, originLabel, joinLabel, rest, wake, unkept, isLive, arriveResting, isSystemSender, mutedInQueue, ingest, restMuted } from "./notifications.mjs";
+import { timeoutFor, MAX_SHOWN, stackHeight, withDraft, replyDraft, shown, syncKey, arrive, leave, grantId, clearsMarks, defaultAction, buttons, bodyStyled, iconFile, themedImageName, countdown, held, hold, release, restarted, due, nextDeadline, passesDnd, heldByDnd, ORIGIN_HINT, isChrome, originText, siteOf, siteFrom, siteWindowClasses, browserOf, targetApps, targetWindows, originLabel, joinLabel, rest, wake, unkept, isLive, arriveResting, isSystemSender, mutedInQueue, ingest, restMuted } from "./notifications.mjs";
 
 // Quickshell's NotificationUrgency values.
 const URGENCY = { Low: 0, Normal: 1, Critical: 2 };
@@ -406,6 +406,56 @@ test("only Chrome's origin hint routes to an --app window", () => {
     for (const id of ["org.example.Mail", "chrome-chat.google.com__-Default", "googlechrome", "", null]) {
         assert.equal(isChrome(id), false, String(id));
     }
+});
+
+test("targetWindows narrows a tab notification to the browser windows holding that site", () => {
+    const browsers = {
+        "1": {
+            browser: "Google Chrome",
+            windows: [
+                { id: 1, title: "Docs", tabs: [{ id: 11, title: "Docs", url: "https://docs.example.com/", active: true }] },
+                { id: 2, title: "App", tabs: [{ id: 21, title: "App", url: "https://app.example.com/", active: true }] },
+            ],
+        },
+        "2": {
+            browser: "Brave",
+            windows: [
+                { id: 3, title: "App", tabs: [{ id: 31, title: "App", url: "https://app.example.com/", active: true }] },
+            ],
+        },
+    };
+    const windows = [
+        { address: "w1", title: "Docs - Google Chrome", app: "google-chrome", focus: 0 },
+        { address: "w2", title: "App - Google Chrome", app: "google-chrome", focus: 2 },
+        { address: "w3", title: "App - Brave", app: "brave-browser", focus: 1 },
+        { address: "wa", title: "Chat", app: "chrome-chat.google.com__-Default", focus: 3 },
+    ];
+    // Site with an --app window keeps its --app class, without tab addresses.
+    assert.deepEqual(targetWindows(chat("chat.google.com"), windows, browsers), {
+        apps: ["chrome-chat.google.com__-Default"], addresses: [],
+    });
+    // Tab notification without an --app window narrows to the Chrome window holding that site.
+    assert.deepEqual(targetWindows(chat("app.example.com"), windows, browsers), {
+        apps: ["google-chrome"], addresses: ["w2"],
+    });
+    // Brave narrows to Brave's own window.
+    const brave = { appName: "Brave", desktopEntry: "brave-browser", hints: { [ORIGIN_HINT]: "app.example.com" } };
+    assert.deepEqual(targetWindows(brave, windows, browsers), {
+        apps: ["brave-browser"], addresses: ["w3"],
+    });
+    // No matching tab (or no connected browser) falls back to the app.
+    assert.deepEqual(targetWindows(chat("none.example.com"), windows, browsers), {
+        apps: ["google-chrome"], addresses: [],
+    });
+    assert.deepEqual(targetWindows(chat("app.example.com"), windows, {}), {
+        apps: ["google-chrome"], addresses: [],
+    });
+    // Non-browser app naming a host stays its own app.
+    const other = { appName: "Mail", desktopEntry: "org.example.Mail", hints: { [ORIGIN_HINT]: "app.example.com" } };
+    assert.deepEqual(targetWindows(other, windows, browsers), {
+        apps: ["org.example.Mail"], addresses: [],
+    });
+    assert.equal(targetWindows({ appName: "", desktopEntry: "", hints: {} }, windows, browsers), null);
 });
 
 test("the origin shows beside the name, cut short past 28 characters", () => {

@@ -254,7 +254,12 @@ Singleton {
             record: (n, replaced) => replaced === undefined
                 ? HistoryData.record(n)
                 : HistoryData.record(n, replaced?.id, n.lastGeneration),
-            mark: (n, replaced) => MarkData.notified(n.id, Notes.targetApps(n, MarkData.windows), replaced?.id, root.senderOf(n)),
+            mark: (n, replaced) => {
+                const target = Notes.targetWindows(n, MarkData.windows, TabsData.browsers);
+                if (target) {
+                    MarkData.notified(n.id, target.apps, replaced?.id, root.senderOf(n), target.addresses);
+                }
+            },
             rest: n => root.rest(n),
             holdForDnd: () => root.holdForDnd()
         };
@@ -294,17 +299,24 @@ Singleton {
 
     // A click on an entry in the center (§9): while the notification is
     // still live, shown or resting, what a click on its popup does (its
-    // default action, or a dismissal when it has none); otherwise its app's
-    // most recent window, through the focus guard (`tide focus`), since a
-    // notification that has gone took its actions with it.
+    // default action, or a dismissal when it has none); otherwise the
+    // browser window holding its site's tab or its app's most recent
+    // window, through the focus guard (`tide focus`), since a notification
+    // that has gone took its actions with it.
     function openEntry(entry) {
         const mine = n => HistoryData.keyOf(n.id) === entry.key;
         const live = root.queue.find(mine) ?? root.resting.find(mine) ?? null;
-        const target = History.clickTarget(entry, live, Notes.defaultAction, MarkData.windows);
+        const target = History.clickTarget(entry, live, Notes.defaultAction, MarkData.windows, TabsData.browsers);
         if (target?.action) {
             root.run(live, target.action);
         } else if (target?.dismiss) {
             live.dismiss();
+        } else if (target?.address) {
+            if (target.restoreTo !== null) {
+                Compositor.moveWindowTo(target.address, target.restoreTo, "a notification center click");
+            } else {
+                Compositor.focusWindow(target.address, "a notification center click");
+            }
         } else if (target?.apps) {
             Launcher.run(["tide", "focus"].concat(target.apps), null);
         } else {

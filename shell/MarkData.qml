@@ -37,7 +37,9 @@ Singleton {
     // workspaces on screen when it arrives.
     readonly property var windows: Compositor.windows.map(w => ({
         address: w.address,
+        title: w.title,
         workspace: w.workspace,
+        workspaceName: w.workspaceName,
         app: w.app,
         // The compositor's own flag: the app asked for this window
         // itself, so its notifications mark only such windows
@@ -72,13 +74,15 @@ Singleton {
         })))
 
     // A notification arrived, or was updated in place: it marks its app's
-    // windows that aren't on screen now (`app` an app or a list of them). Each update adds to what it marked.
-    // `replaces` is the ID of one it took the place of, whose marks it
-    // takes over, or undefined. `sender` is what it's muted by (Mute.noteOf),
-    // kept with its marks so muting it later clears them.
-    function notified(id, app, replaces, sender) {
+    // windows that aren't on screen now (`app` an app or a list of them),
+    // or only `addresses` when given and non-empty (a browser notification
+    // narrowed to the window(s) holding a tab on its site). Each update adds
+    // to what it marked. `replaces` is the ID of one it took the place of,
+    // whose marks it takes over, or undefined. `sender` is what it's muted
+    // by (Mute.noteOf), kept with its marks so muting it later clears them.
+    function notified(id, app, replaces, sender, addresses) {
         if (app) {
-            root.marks = Ws.updateMarks(root.marks, {
+            const event = {
                 type: "notified",
                 id: id,
                 replaces: replaces,
@@ -87,7 +91,11 @@ Singleton {
                 windows: root.windows,
                 visible: root.visible,
                 muted: root.muted
-            });
+            };
+            if (Array.isArray(addresses) && addresses.length > 0) {
+                event.addresses = addresses;
+            }
+            root.marks = Ws.updateMarks(root.marks, event);
         }
     }
 

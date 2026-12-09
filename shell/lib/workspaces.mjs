@@ -2,10 +2,14 @@
 // QML binds to. The QML turns Quickshell.Hyprland's monitors and toplevels
 // into the plain objects these take, and maps app IDs to icons.
 
-import { normalizeAppId, promptWanted, sameName } from "./workspacenames.mjs";
+import { promptWanted, sameApp as sameAppId, sameName } from "./workspacenames.mjs";
 import { isMinimizedFromWorkspace, minimizedFrom } from "./minimized.mjs";
 import { noteMuted, windowMuted } from "./mute.mjs";
 import { workspaceOf } from "./span.mjs";
+
+export function sameApp(a, b) {
+    return sameAppId(a, b);
+}
 
 // Icons shown per workspace before the rest collapse into "+n".
 export const MAX_ICONS = 5;
@@ -58,6 +62,10 @@ export const NO_MARKS = Object.freeze({
 //   {type: "notified", id, app, address, windows, visible}  a notification
 //       naming its window: marked only if that window's workspace isn't on
 //       screen, like an app-wide mark.
+//   {type: "notified", id, app, addresses, windows, visible}  a notification
+//       narrowed to candidate windows (a browser tab notification matched
+//       through `tide-tabs`): marks only those of them not on screen; a
+//       single candidate is direct, while multiple give way to activation.
 //   Either may carry `sender`, what the notification is muted by
 //       (mute.mjs's noteOf), which the note keeps.
 //   Either may carry `muted`, the muted list: a muted app's window is never
@@ -121,10 +129,12 @@ export function updateMarks(marks, event) {
         // It keeps what it marked before, under the app it names now, and
         // what was attended to.
         const sender = event.sender !== undefined ? event.sender : old?.sender;
+        const direct = event.address !== undefined
+            || (Array.isArray(event.addresses) && event.addresses.length === 1);
         for (const w of hidden) {
             // A window once named stays named, so the app's activation
             // keeps its mark.
-            kept[w.address] = Object.assign({ at: now, direct: event.address !== undefined || kept[w.address]?.direct === true },
+            kept[w.address] = Object.assign({ at: now, direct: direct || kept[w.address]?.direct === true },
                 sender !== undefined ? { sender } : {});
         }
         notes[event.id] = Object.assign({ app: event.app, marks: kept, attended: old?.attended ?? 0, activated: old?.activated ?? 0 },
@@ -180,18 +190,22 @@ export function updateMarks(marks, event) {
     return next;
 }
 
-// The windows a notification is about: the one it names, else its app's.
-// An app that has itself asked for one of its windows (its urgent flag
-// is up: it activated, or rang a bell, which conf's kitty does for each
-// notification it sends) has said which it means, so only those, whether
-// that came before the notification or after (an "activated" event).
+// The windows a notification is about: the one it names (`address`), else
+// its candidate windows (`addresses`, as browser tab matching gives), else
+// its app's. An app that has itself asked for one of its windows (its
+// urgent flag is up: it activated, or rang a bell, which conf's kitty does
+// for each notification it sends) has said which it means, so only those,
+// whether that came before the notification or after (an "activated"
+// event).
 function noteTargets(event, windows) {
     if (event.address !== undefined) {
         return windows.filter((w) => w.address === event.address);
     }
-    const app = windows.filter((w) => anyApp(event.app, w.app));
-    const asked = app.filter((w) => w.urgent === true);
-    return asked.length > 0 ? asked : app;
+    const pool = Array.isArray(event.addresses) && event.addresses.length > 0
+        ? windows.filter((w) => event.addresses.includes(w.address))
+        : windows.filter((w) => anyApp(event.app, w.app));
+    const asked = pool.filter((w) => w.urgent === true);
+    return asked.length > 0 ? asked : pool;
 }
 
 // When an entry `covers` (given a one-entry list) was last added to the
@@ -257,29 +271,6 @@ export function standingMarks(marks, windows, muted = []) {
 // profiles names both classes.
 export function anyApp(apps, app) {
     return (Array.isArray(apps) ? apps : [apps]).some((a) => sameApp(a, app));
-}
-
-// Whether a window class and a notification's app name the same app, as
-// the focus guard matches them (hypr/tide/focus.lua's same_id):
-// case-insensitively, without a `.desktop` suffix, and with a bare name
-// matching the last part of a qualified one, so `nautilus` matches
-// `org.gnome.Nautilus`, while `org.example.chat` and `com.example.chat`
-// stay apart.
-export function sameApp(a, b) {
-    const x = normalizeAppId(a);
-    const y = normalizeAppId(b);
-    if (x === "" || y === "") {
-        return false;
-    }
-    if (x === y) {
-        return true;
-    }
-    const xBare = !x.includes(".");
-    if (xBare === !y.includes(".")) {
-        return false;
-    }
-    const [bare, qualified] = xBare ? [x, y] : [y, x];
-    return qualified.split(".").pop() === bare;
 }
 
 // The workspaces on screen: each monitor's open special workspace, which

@@ -1,4 +1,7 @@
-import { browserOf, isChrome, siteFrom, siteWindowClasses } from "./notifications.mjs";
+import { minimizedFrom } from "./minimized.mjs";
+import { browserOf, isChrome, siteFrom, siteWindowClasses, tabBrowser } from "./notifications.mjs";
+import { siteAddresses } from "./tabs.mjs";
+import { sameApp } from "./workspacenames.mjs";
 
 // The notification center's history (SPEC.md §9), as pure functions the
 // QML binds to. Entries are plain objects, newest first, so they store as
@@ -185,18 +188,33 @@ export function parse(text) {
 // or dismisses it when it has none. One that has gone took its actions
 // with it, so the click brings up its app's most recent window instead:
 // the `--app` windows of the site Chrome said it came from, when any are
-// open (Notes.targetApps; `windows` as there). Returns {action}, {dismiss:
-// true}, {apps} (the ids to focus the most recent of), or null when a gone
-// entry names no app.
-export function clickTarget(entry, live, defaultAction, windows) {
+// open (Notes.targetApps; `windows` as there), else the most recently
+// focused browser window holding a tab on that site (`browsers`,
+// TabsData's). Returns {action}, {dismiss: true}, {address, restoreTo},
+// {apps} (the ids to focus the most recent of), or null when a gone entry
+// names no app.
+export function clickTarget(entry, live, defaultAction, windows, browsers = {}) {
     if (live) {
         const action = defaultAction(live.actions ?? []);
         return action ? { action } : { dismiss: true };
     }
     const id = [entry.entry, entry.app].map(i => (i ?? "").trim()).find(i => i !== "") ?? null;
-    const sites = isChrome(id) ? siteWindowClasses(siteFrom(entry.origin), windows ?? [], browserOf(id)) : [];
+    if (id === null) {
+        return null;
+    }
+    const list = windows ?? [];
+    const site = siteFrom(entry.origin);
+    const sites = isChrome(id) ? siteWindowClasses(site, list, browserOf(id)) : [];
     if (sites.length > 0) {
         return { apps: sites };
     }
-    return id === null ? null : { apps: [id] };
+    const family = tabBrowser(id);
+    if (family !== null) {
+        const addresses = siteAddresses(site, browsers, list, family, (app) => sameApp(id, app));
+        if (addresses.length > 0) {
+            const win = list.find((w) => w.address === addresses[0]);
+            return { address: addresses[0], restoreTo: minimizedFrom(win?.workspaceName) };
+        }
+    }
+    return { apps: [id] };
 }

@@ -3,6 +3,9 @@
 // The QML passes Quickshell's NotificationUrgency values in, so this file
 // names no Quickshell type.
 
+import { siteAddresses } from "./tabs.mjs";
+import { sameApp } from "./workspacenames.mjs";
+
 // How long a popup stays, in ms, by urgency; a critical one stays until
 // it's dismissed (0).
 export function timeoutFor(urgency, URGENCY) {
@@ -188,6 +191,52 @@ export function targetApps(notification, windows) {
     const id = grantId(notification);
     const sites = isChrome(id) ? siteWindowClasses(siteOf(notification), windows, browserOf(id)) : [];
     return sites.length > 0 ? sites : id === null ? null : [id];
+}
+
+// Which browser family a notification's desktop entry or app name belongs
+// to for matching open tabs from `tide-tabs` (tabs.mjs's siteAddresses),
+// or null for any other app.
+export function tabBrowser(id) {
+    const s = String(id ?? "").trim().toLowerCase();
+    if (isChrome(s)) {
+        return browserOf(s);
+    }
+    if (/^(?:brave-browser(?:-beta|-nightly)?|com\.brave\.browser)$/.test(s)) {
+        return "brave";
+    }
+    if (/^(?:microsoft-edge(?:-beta|-dev)?|com\.microsoft\.edge)$/.test(s)) {
+        return "edge";
+    }
+    if (/^(?:vivaldi(?:-stable|-snapshot)?|com\.vivaldi\.vivaldi)$/.test(s)) {
+        return "vivaldi";
+    }
+    if (/^(?:opera(?:-beta|-developer)?|com\.opera\.opera)$/.test(s)) {
+        return "opera";
+    }
+    return null;
+}
+
+// What a notification marks (§14.4): `{apps, addresses}`, or null when it
+// names no app. `apps` is targetApps's list. When a Chromium-family web
+// notification has no matching `--app` window open, `addresses` names the
+// browser window(s) holding a tab on that site (from `browsers`,
+// TabsData's) so only their workspaces turn urgent instead of every
+// workspace with a browser window.
+export function targetWindows(notification, windows, browsers = {}) {
+    const id = grantId(notification);
+    if (id === null) {
+        return null;
+    }
+    const site = siteOf(notification);
+    const sites = isChrome(id) ? siteWindowClasses(site, windows, browserOf(id)) : [];
+    if (sites.length > 0) {
+        return { apps: sites, addresses: [] };
+    }
+    const family = tabBrowser(id);
+    const addresses = family !== null
+        ? siteAddresses(site, browsers, windows, family, (app) => sameApp(id, app))
+        : [];
+    return { apps: [id], addresses };
 }
 
 // Whether a notification's closing clears the bar marks it made (§14.4):

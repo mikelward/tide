@@ -228,6 +228,32 @@ test("a gone entry from another app naming a site stays its own app", () => {
     assert.deepEqual(clickTarget(mail, null, byDefault, [{ app: "chrome-chat.google.com__-Default", focus: 0 }]), { apps: ["org.example.Mail"] });
 });
 
+test("a gone web notification without an --app window brings up the browser window holding that site's tab", () => {
+    const app = note("1", "Google Chrome", "hi", { entry: "google-chrome", origin: "app.example.com" });
+    const browsers = {
+        "1": {
+            browser: "Google Chrome",
+            windows: [
+                { id: 1, title: "Docs", tabs: [{ id: 11, title: "Docs", url: "https://docs.example.com/", active: true }] },
+                { id: 2, title: "App", tabs: [{ id: 21, title: "App", url: "https://app.example.com/", active: true }] },
+            ],
+        },
+    };
+    const windows = [
+        { address: "w1", title: "Docs - Google Chrome", app: "google-chrome", workspaceName: "re", focus: 0 },
+        { address: "w2", title: "App - Google Chrome", app: "google-chrome", workspaceName: "v6", focus: 2 },
+    ];
+    assert.deepEqual(clickTarget(app, null, byDefault, windows, browsers), { address: "w2", restoreTo: null });
+    // Minimized window carries its restore workspace.
+    const minimized = [
+        windows[0],
+        { address: "w2", title: "App - Google Chrome", app: "google-chrome", workspaceName: "special:minimized:v6", focus: 2 },
+    ];
+    assert.deepEqual(clickTarget(app, null, byDefault, minimized, browsers), { address: "w2", restoreTo: "v6" });
+    // No matching tab falls back to the browser app.
+    assert.deepEqual(clickTarget(note("2", "Google Chrome", "hi", { entry: "google-chrome", origin: "other.example.com" }), null, byDefault, windows, browsers), { apps: ["google-chrome"] });
+});
+
 test("an entry saved before the site was kept still brings up its app", () => {
     const old = note("1", "Google Chrome", "hi", { entry: "google-chrome" });
     assert.deepEqual(clickTarget(old, null, byDefault, [{ app: "chrome-chat.google.com__-Default", focus: 0 }]), { apps: ["google-chrome"] });
