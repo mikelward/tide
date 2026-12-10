@@ -4107,6 +4107,22 @@ PanelWindow {
                         }
 
                         Heading {
+                            visible: PeripheralBatteryData.devices.length > 0
+                            text: "DEVICES"
+                        }
+
+                        Repeater {
+                            model: PeripheralBatteryData.devices
+
+                            PeripheralBatteryRow {
+                                required property var modelData
+
+                                width: power.width
+                                device: modelData
+                            }
+                        }
+
+                        Heading {
                             text: "POWER PROFILE"
                         }
 

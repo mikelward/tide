@@ -3318,7 +3318,7 @@ See [`bar.png`](docs/mocks/bar.png).
 | Bluetooth audio | one icon per connected headphones, headset or speakers, beside Bluetooth | the Bluetooth popover | tooltip: its name and battery |
 | Network | wired / Wi-Fi strength / wired connecting or not connected / VPN lock / offline | wired devices, with a choice of saved profiles; network list, with a network's password asked for in place; VPNs; *connections* opens `nm-connection-editor` | tooltip: the Wi-Fi network's name and signal %, or a cable's speed, then no internet and the VPN |
 | Volume | an icon for mute and level, then the level as a %, dimmed while muted | output and input devices, per-app levels, mute | scroll changes by 5%; tooltip: the level ("Sound 64%") or "Muted", then the output's name |
-| Battery | % and charging, red at 20% and below | power profile (performance / balanced / saver), time left | tooltip: %, then charged, charging and when it's full, or the time left |
+| Battery | % and charging, red at 20% and below (red dot when a peripheral is low; on a desktop, the lowest peripheral's icon and %) | peripheral batteries, power profile (performance / balanced / saver), time left | tooltip: %, then charged, charging and when it's full, or the time left, plus peripherals |
 | System monitor | CPU %; amber when the CPU is hot or memory is 90% full, red while it throttles or is critically hot | a readout of CPU, memory and temperature, then tabs: **CPU** (the default: temperature, clock, thermal throttling, the five processes using the most CPU) and **Memory** (memory, swap, the five using the most) | tooltip: CPU %, then throttling, hot or memory nearly full |
 | Notifications | dot when unread; a slashed bell for DND, Adwaita's `notifications-disabled-symbolic` | notification center | middle-click toggles DND; tooltip: how many arrived since the center was last open, after "Do not disturb" while it's on |
 | Session | — | lock, log out, suspend, restart, shut down | tooltip: what it's for |
@@ -3454,6 +3454,29 @@ notification at 7%, and hibernating at 3% where hibernation is set up
 (suspending otherwise), are planned (`TODO.md`). Until then only
 UPower's own critical action acts on a dying battery *(unverified)*: the
 Power page sets no thresholds (§16).
+
+- **Peripherals.** Battery-reporting peripherals come from UPower's
+  `UPower.devices` (`powerSupply == false`, excluding `LinePower` and
+  asleep devices reporting `Unknown` state at 0%): Linux's
+  `hid-logitech-hidpp` exposes Logitech Unifying, Bolt and Lightspeed
+  devices there, and BlueZ exposes Bluetooth Battery Service devices.
+  - The battery popover (`BatteryPopover.qml`) and the Power settings page
+    (§16) list each peripheral with its device icon, model name and charge,
+    tinted red at 20% and below while not charging or full.
+  - On a laptop, the system battery stays primary in the bar; a red corner
+    dot shows when any peripheral is low, and the tooltip adds connected
+    peripherals (low ones first). On a desktop with no system battery, the
+    bar shows the lowest-charge discharging peripheral's icon and %.
+  - `PeripheralBatteryData.qml` watches `UPower.devices` from shell start
+    and sends a `notify-send --app-name=tide` notification once per
+    discharge cycle at 20% (`normal`) and 10% or `Empty` (`critical`, so it
+    can break through manual DND, §9). Delivered alerts survive a shell
+    reload and stay quiet across wireless sleep/wake until the device
+    reaches full charge or rises above 25%. Failed deliveries retry every
+    30 s.
+  - On KDE Plasma (`tide-kde`), Plasma's own Power & Battery applet and
+    PowerDevil handle UPower peripherals; on macOS (`tidemo`), the battery
+    item opens System Settings and macOS handles peripheral alerts.
 
 **System monitor** ([`sysmon.png`](docs/mocks/sysmon.png)).
 
@@ -6315,10 +6338,12 @@ settings NAME ARGS...`; most answer why not, or an empty string.
     is turned back into its key on a US layout's symbols (`!` is `1`).
   - Over IPC, only `openPage keys`: no call changes a binding.
 
-- **Power** shows the battery and sets the power profile, the profile to
-  switch to on AC power and on battery, and what closing the lid does.
-  - The battery's charge and time left are UPower's, as the bar's
-    battery popover shows them (§7.4).
+- **Power** shows the battery and any peripheral batteries, and sets the
+  power profile, the profile to switch to on AC power and on battery, and
+  what closing the lid does.
+  - The system battery's charge and time left, and any battery-reporting
+    peripherals, are UPower's, as the bar's battery popover shows them
+    (§7.4).
   - The power profiles are power-profiles-daemon's, chosen as in that
     popover; it keeps the choice for the whole machine. As the page shows,
     the shell lists the system bus's names (`busctl --system list
