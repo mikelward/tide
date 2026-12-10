@@ -3201,13 +3201,16 @@ See [`bar.png`](docs/mocks/bar.png).
   zone's label, its day, hiding the local zone and scrubbing holds in the
   bar and the tooltip alike (`shell/lib/clocks.mjs`'s `barClocks`).
 - **The time is right within a second of waking from sleep,** on the
-  bar, the popover and the lock, and after the time is set. Quickshell's
-  `SystemClock` waits for the next minute on a timer that stops while the
-  machine sleeps, so on its own it shows the time from before a suspend
-  for up to a minute. `WallClock.qml` redraws when logind says the machine
-  woke (`PrepareForSleep`, heard through `gdbus monitor`, from `Sleep.qml`).
-  It also checks the wall clock each second and redraws when it has jumped,
-  which catches a time change and a wake logind didn't report.
+  bar, the popover and the lock, and after the time is set. `WallClock.qml`
+  drives minute ticks from `Date.now()` instead of Quickshell's
+  `SystemClock`: in Quickshell 0.3.2 (`src/core/clock.cpp`), `SystemClock`'s
+  timer stops while the machine sleeps, snaps ticks up to 500 ms early
+  (which left callers reading `Date.now()` a minute behind for the whole
+  minute), and resolves ambiguous times during a DST fall-back to the
+  earlier hour. `WallClock.qml` checks the wall clock at least once a
+  second, lands just past each minute's turn, and also redraws at once when
+  logind says the machine woke (`PrepareForSleep`, heard through `gdbus
+  monitor`, from `Sleep.qml`).
 - **Place labels don't change at DST**, so the bar looks the same all year.
   A label can be switched per zone to `"abbr"`, tzdata's current abbreviation
   (PDT↔PST, EDT↔EST, BST↔GMT), or to any fixed text.

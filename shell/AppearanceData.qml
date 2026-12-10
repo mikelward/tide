@@ -605,8 +605,8 @@ Singleton {
 
         onJumped: console.log(`tide: the clock caught up; it is ${root.dark ? "dark" : "light"}`)
 
-        // Now until SystemClock's first tick, which a reload can read
-        // before: undefined would warn, and 0 would theme for 1970
+        // Fall back to Date.now() if read before date initializes during a
+        // reload: undefined would warn, and 0 would theme for 1970.
         readonly property real minute: date ? date.getTime() : Date.now()
     }
 }
