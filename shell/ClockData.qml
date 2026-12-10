@@ -363,12 +363,12 @@ Singleton {
         refresh.restart();
     }
 
-    function update() {
+    function update(instant) {
         if (!root.table) {
             return;
         }
         const table = root.table;
-        root.now = Date.now();
+        root.now = instant ?? Date.now();
         root.items = Clocks.barClocks({
             // Skip any zone that didn't load, so one bad entry in an
             // otherwise unchanged list can't blank the clocks.
@@ -545,12 +545,14 @@ Singleton {
 
     // Each minute, and at once after a resume or the time being set.
     WallClock {
-        onDateChanged: root.update()
+        id: clock
+
+        onDateChanged: root.update(clock.date.getTime())
         onJumped: {
             if (refresh.running) {
                 root.scheduleRefresh(refresh.due);
             }
-            root.update();
+            root.update(clock.date.getTime());
         }
     }
 }
