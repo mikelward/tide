@@ -9,6 +9,7 @@ import "lib/bluetooth.mjs" as Bt
 import "lib/configerrors.mjs" as Errors
 import "lib/keepawake.mjs" as KeepAwake
 import "lib/network.mjs" as Net
+import "lib/peripherals.mjs" as Peripherals
 import "lib/status.mjs" as Status
 import "lib/barsettings.mjs" as BarSettings
 import "lib/baricons.mjs" as BarIcons
@@ -461,11 +462,12 @@ Item {
     Row {
         id: batteryIcon
 
-        readonly property var view: Status.batteryView({
+        readonly property var laptopView: Status.batteryView({
             present: root.battery?.isPresent ?? false,
             percentage: root.battery?.percentage,
             state: root.battery?.state,
         })
+        readonly property var view: Peripherals.barBatteryView(laptopView, PeripheralBatteryData.devices)
         readonly property color ink: view.low ? Theme.danger : Theme.fg
 
         x: root.geometry.x.battery
@@ -482,19 +484,32 @@ Item {
         BarTip {
             item: batteryIcon
             shown: batteryHit.hovered
-            text: Status.batteryTip({
+            text: Peripherals.barBatteryTip(Status.batteryTip({
                 present: root.battery?.isPresent ?? false,
                 percentage: root.battery?.percentage,
                 state: root.battery?.state,
                 toFull: root.battery?.timeToFull ?? 0,
                 toEmpty: root.battery?.timeToEmpty ?? 0,
-            })
+            }), PeripheralBatteryData.devices)
         }
 
         SymbolicIcon {
             anchors.verticalCenter: parent.verticalCenter
             name: batteryIcon.view.icon || "battery-missing-symbolic"
             color: batteryIcon.ink
+
+            // A red dot when a peripheral is low while the laptop battery stays primary.
+            Rectangle {
+                visible: batteryIcon.view.peripheralLow
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.rightMargin: -2
+                anchors.topMargin: -1
+                width: 6
+                height: 6
+                radius: 3
+                color: Theme.danger
+            }
 
             // In here, not the Row itself, which would cull a target that
             // takes no room (BarHit.qml).

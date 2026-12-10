@@ -130,6 +130,8 @@ ShellRoot {
         // The lid's action, put right from the start.
         PowerData.load();
         PowerData.lidDocked();
+        // Peripheral batteries, watched for low-battery alerts from the start.
+        PeripheralBatteryData.load();
         PopupsData.resync();
         // Pinned windows kept open by tidewm, in its session.
         PinnedData.load();
