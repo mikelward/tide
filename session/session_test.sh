@@ -529,6 +529,9 @@ check "make install puts tide.conf in XDG_CONFIG_HOME's tidewm" \
 # shellcheck disable=SC2016 # and here
 check "and without it, in ~/.config's" \
     sh -c 'env -u XDG_CONFIG_HOME HOME="$1" make -n install 2>/dev/null | grep -qF "tidewm/session.conf \"$1/.config/tidewm/\""' sh "$tmp/home"
+# shellcheck disable=SC2016 # sh -c's own $1
+check "make install puts tidesway.conf in tidesway.d/tide.conf" \
+    sh -c 'make -n install XDG_CONFIG_HOME="$1" 2>/dev/null | grep -qF "tidewm/tidesway.conf \"$1/tidewm/tidesway.d/tide.conf\""' sh "$tmp/xdg"
 # A tide-msg that never answers would hold up the finalize after it, and
 # uwsm ends a session that never says it's ready.
 # The wrapper's 5 seconds, not the stub, end the wait: without them the whole

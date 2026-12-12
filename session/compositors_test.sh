@@ -52,13 +52,14 @@ session() {
     tmp=$(mktemp -d) || exit 1
     home=$tmp/home
     stub=$tmp/stub
-    mkdir -p "$home/.config/tidewm" "$home/checkout" "$stub" "$tmp/run"
+    mkdir -p "$home/.config/tidewm/tidesway.d" "$home/checkout" "$stub" "$tmp/run"
     chmod 700 "$tmp/run"
 
     # As `make install` and a dotfiles checkout lay it out; broken, without
     # tide.conf, as a config that lost the file with most of its keys
     cp tidewm/session.conf "$home/.config/tidewm/"
     test -n "$broken" || cp tidewm/tide.conf "$home/.config/tidewm/"
+    test -n "$broken" || cp tidewm/tidesway.conf "$home/.config/tidewm/tidesway.d/tide.conf"
     if ! node --import ./shell/lib/qtjs_env_test.mjs session/shell_files.mjs "$home/.config/tidewm"; then
         fail "$wm${kind:+ ($kind)}: the shell's files can't be written"
         rm -rf "$tmp"

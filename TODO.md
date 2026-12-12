@@ -1178,7 +1178,7 @@ once you have agreed with it or reversed it.
       `shell/NotificationData.qml`. When the shared output isn't known
       (a share that couldn't be paired, or one restored from a token),
       hold it. On tidewm nothing blacks it out of the stream: tidewm has
-      no `no_screen_share`.
+      no `no_screen_share` (Hyprland and tidesway do).
 - [ ] **Do not disturb lasts until the shell restarts.** It survives a
       config reload (`PersistentProperties` in `shell/NotificationData.qml`),
       but a new shell starts with it off, so it can't be left on by
@@ -1400,10 +1400,10 @@ the session's keys (SPEC.md §5.4). Left:
 
 ## Reasons in a bug report (SPEC.md §5.4)
 
-- [ ] **tidewm's and tidesway's focus guards say why**: a `tide why:`
+- [x] **tidewm's and tidesway's focus guards say why**: a `tide why:`
   line on stderr for each window they focus or leave unfocused, and each
   grant they drop, as Hyprland's guard does, so `tide report-bug` has
-  their reasons, not only what the shell saw.
+  their reasons, not only what the shell saw (tidesway #58, tidewm #122).
 - [ ] **Check on a real Hyprland** that the Lua `print` lines reach the
   journal through `debug:enable_stdout_logs`, and how many the pointer's
   focus changes write in a busy minute.
