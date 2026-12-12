@@ -4519,8 +4519,8 @@ the shell's.
     restored from a token, counts as a screen share.
   - A system sender's critical gets through a screen share as it gets
     through manual Do not disturb (below), wherever popups go. On
-    Hyprland, `no_screen_share` blacks it out of the stream (§12). tidewm
-    has no such rule, so there the stream shows it.
+    Hyprland and tidesway, `no_screen_share` blacks it out of the stream
+    (§12). tidewm has no such rule, so there the stream shows it.
 - **Critical during a screen share** (planned, TODO.md): shown on a monitor
   that isn't being shared, if there is one. Otherwise, or when the shared
   output isn't known (above), it's held, with the bar's bell flashing.
@@ -5321,7 +5321,8 @@ See [`share-picker.png`](docs/mocks/share-picker.png).
   - popups, the notification center, the launcher, the picker (§8.4) and
     the share picker carry `no_screen_share`, so if one does appear, the
     stream shows black there instead of its content;
-  - `no_screen_share` is Hyprland's. tidewm has nothing like it yet
+  - `no_screen_share` is Hyprland's and tidesway's (`tidewm/tidesway.conf`,
+    installed to `tidesway.d/tide.conf`). tidewm has nothing like it yet
     (deferred in tidewm's `TODO.md`), so there a critical that gets
     through, the launcher or the picker shows in the stream;
   - the bar itself is shared normally, so viewers see an ordinary desktop.

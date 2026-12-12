@@ -181,6 +181,24 @@ for personal in runenv dvorak kitty left_handed; do
 done
 check "Super+T opens the default terminal" contains "$(cat "$tmp/named")" "--name=terminal \$mod+t exec tide launch --app '*' -- xdg-terminal-exec"
 
+# tidesway's no_screen_share list matches hypr/hyprland.lua's layer rules
+# (SPEC.md §12) and leaves tide-bar visible.
+tidesway_cfg=tidewm/tidesway.conf
+tidesway_bad=$(awk '!/^[[:space:]]*(#|$)/ && $1 != "no_screen_share" { print $1 }' "$tidesway_cfg")
+check "tidesway.conf only uses no_screen_share${tidesway_bad:+: $tidesway_bad}" empty "$tidesway_bad"
+hypr_nss=$(awk '
+    /match = \{ namespace = "\^/ {
+        ns = $0
+        sub(/.*namespace = "\^/, "", ns)
+        sub(/\$.*/, "", ns)
+    }
+    /no_screen_share = true/ && ns != "" { print ns; ns = "" }
+' "$hypr" | sort)
+tidesway_nss=$(awk '$1 == "no_screen_share" && NF == 2 { print $2 }' "$tidesway_cfg" | sort)
+check "tidesway.conf hides the same namespaces as hyprland.lua" test "$tidesway_nss" = "$hypr_nss"
+check "tidesway.conf leaves tide-bar visible in screen shares" \
+    empty "$(printf '%s\n' "$tidesway_nss" | grep -x 'tide-bar' || true)"
+
 if command -v shellcheck >/dev/null 2>&1; then
     check "shellcheck passes" shellcheck -s sh tidewm/config_test.sh
 fi
