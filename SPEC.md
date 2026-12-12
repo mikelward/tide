@@ -1735,7 +1735,13 @@ in how long they last and what stays visible:
   default; Keyboard's shortcuts can give it one (§16).
 - **Hyprland pieces.** Maximize and fullscreen are Hyprland's own `fullscreen`
   states: 1 is maximized, 0 is fullscreen. Monocle is one of the tide
-  layout's own (§6.1).
+  layout's own (§6.1). Hyprland sends `XDG_TOPLEVEL_STATE_MAXIMIZED` to every
+  XDG toplevel on map to hide client-side decorations
+  (`src/protocols/XDGShell.cpp`), so apps that remember or echo that state
+  (such as kitty with `remember_window_size`) would reopen maximized.
+  `hyprland.lua` suppresses client maximize requests
+  (`suppress_event = "maximize"`); `Super+X`, `Super+middle-click`, and client
+  fullscreen requests are unaffected.
 - **The bar** marks a workspace with a maximized or fullscreen window with a
   small corner glyph, so a hidden stack of windows is never a surprise.
 - **Popups over fullscreen.** Popups appear over a fullscreen window.

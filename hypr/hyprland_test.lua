@@ -2549,6 +2549,15 @@ test("a lone window and video never dim", function()
     eq("video", S.rules["no-dim-video"].match.content)
 end)
 
+test("client maximize requests are suppressed on every window", function()
+    load()
+    local r = S.rules["suppress-maximize-events"]
+    truthy(r, "suppress-maximize-events rule exists")
+    eq(true, r.enabled)
+    eq(".*", r.match.class)
+    eq("maximize", r.suppress_event)
+end)
+
 -- Which of tide's two shadow rules are on.
 local function shadow_rules()
     return { tiled = S.rules["no-shadow-tiled"].enabled, unfocused = S.rules["no-shadow-unfocused"].enabled }
