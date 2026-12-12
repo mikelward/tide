@@ -6631,16 +6631,20 @@ greeter_ready() {
             fi
         done
     done
-    # tidewm, which tide-greeter runs in Hyprland's place wherever greetd's
-    # user finds it, with the tide-msg beside tide-greeter that ends it:
-    # neither has to be there, or start, but each that is has to be root's
-    # alone.
-    # shellcheck disable=SC2016  # $1 and $_p are the inner shell's
-    if _found=$(sudo -u "$greeter" env PATH="$GREETER_PATH" /bin/sh -c '_p=$(command -v "$1") && test -x "$_p" && printf "%s\n" "$_p"' sh tidewm); then
-        greeter_optional_program_ready tidewm "$_found" || return 1
-        if sudo -u "$greeter" test -x "$_greeter_bin/tide-msg"; then
-            greeter_optional_program_ready tide-msg "$_greeter_bin/tide-msg" || return 1
+    # tidesway and tidewm, which tide-greeter runs in Hyprland's place
+    # wherever greetd's user finds either, with the tide-msg beside
+    # tide-greeter that ends it: none has to be there, or start, but each
+    # that is has to be root's alone.
+    _greeter_tide_msg=no
+    for _comp in tidesway tidewm; do
+        # shellcheck disable=SC2016  # $1 and $_p are the inner shell's
+        if _found=$(sudo -u "$greeter" env PATH="$GREETER_PATH" /bin/sh -c '_p=$(command -v "$1") && test -x "$_p" && printf "%s\n" "$_p"' sh "$_comp"); then
+            greeter_optional_program_ready "$_comp" "$_found" || return 1
+            _greeter_tide_msg=yes
         fi
+    done
+    if test "$_greeter_tide_msg" = yes && sudo -u "$greeter" test -x "$_greeter_bin/tide-msg"; then
+        greeter_optional_program_ready tide-msg "$_greeter_bin/tide-msg" || return 1
     fi
     # hyprctl is how the greeter's Hyprland is told to end, so it has to be
     # that Hyprland's own: one from another install can look for another

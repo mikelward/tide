@@ -4,11 +4,11 @@
 # greetd's greeter user: a compositor that shows the greeter
 # (share/tide/shell/greeter.qml) on every monitor and exits when the greeter
 # does, so greetd can start the session it chose. The compositor is
-# tidewm, with a config this writes and only its keys (-k), where tidewm
-# runs, has -k and tide-msg is here to end it; else Hyprland, with
-# share/tide/greeter/hyprland.lua. The greeter talks to greetd through
-# tide-greetd, beside this command. `make install-session` puts them all
-# under the same PREFIX, which is how this finds the rest.
+# tidesway, then tidewm, with a config this writes and only its keys (-k),
+# end it; else Hyprland, with share/tide/greeter/hyprland.lua. The greeter
+# talks to greetd through tide-greetd, beside this command. `make
+# install-session` puts them all under the same PREFIX, which is how this
+# finds the rest.
 #
 # The keyboard is the system's X11 keymap as localed has it (`localectl
 # set-x11-keymap`; /etc/default/keyboard on Debian), which `setup` sets to
@@ -99,13 +99,25 @@ greetd_client=$(dirname -- "$0")/tide-greetd
 if ! test -x "$greetd_client"; then
     text_login "can't run $greetd_client; install the greeter with \`make install-session\`"
 fi
-# The compositor: tidewm, tide's own, where it runs (`tidewm -v`), has -k
+# The compositor: tidesway, then tidewm, where either runs (`-v`), has -k
 # and tide-msg is beside this to end it, else Hyprland. Which, and why, is
-# logged; why not tidewm is kept in $no_tidewm, for a text login should
-# Hyprland be missing too.
+# logged; why neither ran is kept in $no_compositor, for a text login
+# should Hyprland be missing too.
 tide_msg=$(dirname -- "$0")/tide-msg
 compositor=Hyprland
+no_tidesway=
 no_tidewm=
+tidesway_runs() {
+    ts_version=$(tidesway -v 2>&1)
+}
+# Whether tidesway has -k: its usage, printed on unknown arguments (`-h`),
+# lists it. One older than -k would refuse it and not start at all.
+tidesway_has_k() {
+    case "$(tidesway -h 2>&1)" in
+        *"usage: tidesway"*"[-k]"* | *"Usage:"*"[-k]"*) return 0 ;;
+    esac
+    return 1
+}
 # `tidewm -v` prints "dwl VERSION" and exits 1, as dwl does, so a version
 # named counts as running, as setup's tidewm_ready takes it; anything else
 # is a tidewm that can't run, such as one missing a library.
@@ -126,7 +138,18 @@ tidewm_has_k() {
     esac
     return 1
 }
-if command -v tidewm >/dev/null 2>&1; then
+if command -v tidesway >/dev/null 2>&1; then
+    if ! tidesway_runs; then
+        no_tidesway="tidesway -v failed ($(printf '%s\n' "$ts_version" | sed -n '$p'))"
+    elif ! tidesway_has_k; then
+        no_tidesway="tidesway is older than -k, which keeps its own keys, a terminal's among them, off the login screen (tidesway -v says $(printf '%s\n' "$ts_version" | sed -n '1p'))"
+    elif ! test -x "$tide_msg"; then
+        no_tidesway="can't run $tide_msg, which ends tidesway"
+    else
+        compositor=tidesway
+    fi
+fi
+if test "$compositor" = Hyprland && command -v tidewm >/dev/null 2>&1; then
     if ! tidewm_runs; then
         no_tidewm="tidewm -v failed ($(printf '%s\n' "$tw_version" | sed -n '$p'))"
     elif ! tidewm_has_k; then
@@ -140,15 +163,19 @@ if command -v tidewm >/dev/null 2>&1; then
         compositor=tidewm
     fi
 fi
-if test -n "$no_tidewm"; then
-    echo "$prog: $no_tidewm; the greeter runs on Hyprland" >&2
-fi
+no_compositor=
+for _why in "$no_tidesway" "$no_tidewm"; do
+    if test -n "$_why"; then
+        echo "$prog: $_why; the greeter runs on $compositor" >&2
+        no_compositor=${no_compositor:+$no_compositor; }$_why
+    fi
+done
 echo "$prog: the greeter runs on $compositor" >&2
 
 for command in "$compositor" qs; do
     if ! command -v "$command" >/dev/null 2>&1; then
-        if test "$command" = Hyprland && test -n "$no_tidewm"; then
-            text_login "there's no Hyprland on the greeter's PATH ($PATH), and $no_tidewm; rerun setup"
+        if test "$command" = Hyprland && test -n "$no_compositor"; then
+            text_login "there's no Hyprland on the greeter's PATH ($PATH), and $no_compositor; rerun setup"
         fi
         text_login "there's no $command on the greeter's PATH ($PATH); rerun setup"
     fi
@@ -233,14 +260,14 @@ quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
-# tidewm_config: tidewm's config for the greeter, on stdout. One binding
-# that does nothing, so the file's bindings are all there are, and tidewm
-# runs with -k, so config.h's never come back, not even for a config with
-# an error or no exit binding (Ctrl+Alt+F1-F12 switch VT whatever it
-# binds); no window drags; and localed's keymap. A keymap value tidewm's syntax can't
-# carry as one word is left out, and said.
+# tidewm_config: tidesway's or tidewm's config for the greeter, on stdout.
+# One binding that does nothing, so the file's bindings are all there are,
+# and the compositor runs with -k, so built-in keys never come back, not
+# even for a config with an error or no exit binding (Ctrl+Alt+F1-F12
+# switch VT whatever it binds); no window drags; and localed's keymap. A
+# keymap value the syntax can't carry as one word is left out, and said.
 tidewm_config() {
-    echo "# tide's greeter on tidewm, written by tide-greeter at each start."
+    echo "# tide's greeter on $compositor, written by tide-greeter at each start."
     echo "bindsym XF86Tools nop"
     echo "floating_modifier none"
     echo "input type:keyboard {"
@@ -249,37 +276,37 @@ tidewm_config() {
         _v=${_kv#* }
         case $_v in
             "") ;;
-            *[!A-Za-z0-9_,:.+\(\)-]*) echo "$prog: leaving ${_kv%% *} $_v out of tidewm's config: it isn't one word" >&2 ;;
+            *[!A-Za-z0-9_,:.+\(\)-]*) echo "$prog: leaving ${_kv%% *} $_v out of $compositor's config: it isn't one word" >&2 ;;
             *) echo "    $_kv" ;;
         esac
     done
     echo "}"
 }
 
-# The greeter's command on tidewm, which tidewm runs with -s: as
+# The greeter's command on tidesway or tidewm, which it runs with -s: as
 # greeter/hyprland.lua's on Hyprland, Quickshell on the greeter's QML, its
 # output and a line as it starts and ends in the journal, its exit status
-# in $qs_status_file; then tide-msg ends tidewm. Should tide-msg not
-# start, or fail, the command ends tidewm with SIGTERM, which it takes as
-# a request to quit: tidewm runs it as its own child, so $PPID is tidewm.
+# in $qs_status_file; then tide-msg ends the compositor. Should tide-msg
+# not start, or fail, the command ends it with SIGTERM, taking its PID
+# from SWAYSOCK (tidesway runs -s through sh -c) or else $PPID.
 tidewm_command() {
     _body="echo 'tide-greeter: starting the greeter (qs)'; QS_DISABLE_FILE_WATCHER=1 qs -p $(quote "$qml"); status=\$?; echo \"tide-greeter: the greeter (qs) exited \$status\""
     if test -n "$qs_status_file"; then
         _body="$_body; echo \"\$status\" >$(quote "$qs_status_file")"
     fi
-    printf '%s' "if command -v systemd-cat >/dev/null 2>&1; then { $_body; } 2>&1 | systemd-cat --identifier=tide-greeter; else $_body; fi; $(quote "$tide_msg") exit || { echo 'tide-greeter: tide-msg could not end tidewm; ending it with SIGTERM' >&2; kill -TERM \"\$PPID\"; }"
+    printf '%s' "if command -v systemd-cat >/dev/null 2>&1; then { $_body; } 2>&1 | systemd-cat --identifier=tide-greeter; else $_body; fi; $(quote "$tide_msg") exit || { echo 'tide-greeter: tide-msg could not end $compositor; ending it with SIGTERM' >&2; _pid=; case \${SWAYSOCK-} in */tidewm-ipc.*.*.sock) _pid=\${SWAYSOCK%.sock}; _pid=\${_pid##*.} ;; esac; case \$_pid in '' | *[!0-9]*) _pid=\$PPID ;; esac; kill -TERM \"\$_pid\"; }"
 }
 
-if test "$compositor" = tidewm; then
+if test "$compositor" = tidesway || test "$compositor" = tidewm; then
     tw_config=
     if test -n "$qs_status_file"; then
-        tw_config=$XDG_RUNTIME_DIR/tide-greeter-tidewm.conf
+        tw_config=$XDG_RUNTIME_DIR/tide-greeter-$compositor.conf
         if ! tidewm_config >"$tw_config"; then
-            echo "$prog: can't write tidewm's config in $tw_config; the greeter runs on Hyprland" >&2
+            echo "$prog: can't write $compositor's config in $tw_config; the greeter runs on Hyprland" >&2
             compositor=Hyprland
         fi
     else
-        echo "$prog: no runtime directory for tidewm's config; the greeter runs on Hyprland" >&2
+        echo "$prog: no runtime directory for $compositor's config; the greeter runs on Hyprland" >&2
         compositor=Hyprland
     fi
     if test "$compositor" = Hyprland && ! command -v Hyprland >/dev/null 2>&1; then
@@ -288,10 +315,12 @@ if test "$compositor" = tidewm; then
 fi
 
 echo "$prog: starting $compositor with the greeter" >&2
-if test "$compositor" = tidewm; then
+if test "$compositor" = tidesway; then
     # qs reads which compositor it's on from here (shell/lib/compositor.mjs).
-    # And which tide-msg to ask tidewm with: the one beside this, which setup
-    # checked, not whichever is first on the PATH.
+    # And which tide-msg to ask tidesway with: the one beside this, which
+    # setup checked, not whichever is first on the PATH.
+    XDG_CURRENT_DESKTOP=tidewm:tidesway TIDE_GREETER_MSG=$tide_msg tidesway -k -c "$tw_config" -s "$(tidewm_command)" 3>&-
+elif test "$compositor" = tidewm; then
     XDG_CURRENT_DESKTOP=tidewm TIDE_GREETER_MSG=$tide_msg tidewm -k -c "$tw_config" -s "$(tidewm_command)" 3>&-
 else
     Hyprland --config "$config" 3>&-
