@@ -120,7 +120,53 @@ cat >"$prefix/bin/tide-msg" <<'EOF'
 printf 'tide-msg %s\n' "$*" >>"$STUB_LOG.msg"
 test -z "${TIDE_MSG_FAILS-}" || exit 1
 EOF
-chmod +x "$tmp/tw/tidewm" "$prefix/bin/tide-msg" || exit 1
+# tidesway, in a directory of its own: -v exits 0 with sway's version;
+# -h prints usage (with [-k] unless $TIDESWAY_NO_K) and exits 1.
+mkdir "$tmp/ts" || exit 1
+cat >"$tmp/ts/tidesway" <<'EOF'
+#!/bin/sh
+if test -n "${TIDESWAY_V_FAILS-}"; then
+    echo "tidesway: can't run /opt/tidesway/bin/sway" >&2
+    exit 1
+fi
+{
+    printf 'tidesway'
+    printf ' [%s]' "$@"
+    printf '\n'
+} >"$STUB_LOG"
+config= command=
+while test "$#" -gt 0; do
+    case $1 in
+        -c) config=$2; shift 2 ;;
+        -s) command=$2; shift 2 ;;
+        -k)
+            if test -n "${TIDESWAY_NO_K-}"; then
+                echo "tidesway: unknown argument '-k': usage: tidesway [-c CONFIG] [-s STARTUP] [-v]" >&2
+                exit 1
+            fi
+            shift
+            ;;
+        -v) echo "sway version 1.12.0-tide.42"; exit 0 ;;
+        *)
+            if test -n "${TIDESWAY_NO_K-}"; then
+                echo "tidesway: unknown argument '$1': usage: tidesway [-c CONFIG] [-s STARTUP] [-v]" >&2
+            else
+                echo "tidesway: unknown argument '$1': usage: tidesway [-c CONFIG] [-k] [-s STARTUP] [-v]" >&2
+            fi
+            exit 1
+            ;;
+    esac
+done
+{
+    echo "XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP-}"
+    echo "TIDE_GREETER_MSG=${TIDE_GREETER_MSG-}"
+    cat "$config"
+} >>"$STUB_LOG"
+trap 'echo "tidesway: quit on SIGTERM" >>"$STUB_LOG.msg"; exit 0' TERM
+SWAYSOCK="/run/user/1000/tidewm-ipc.1000.$$.sock" sh -c "sh -c $(printf "'%s'" "$(printf '%s' "$command" | sed "s/'/'\\\\''/g")")"
+exit "${TIDESWAY_EXIT:-0}"
+EOF
+chmod +x "$tmp/ts/tidesway" "$tmp/tw/tidewm" "$prefix/bin/tide-msg" || exit 1
 # agreety, in a directory of its own so only some runs have it: it says how
 # it was run.
 mkdir "$tmp/agreety" || exit 1
@@ -152,6 +198,7 @@ greeter() {
     out=$(env -i PATH="${GREETER_PATH:-$tmp/stubs:$tmp/sys}" STUB_LOG="$tmp/log" \
         BUSCTL_OUT="${BUSCTL_OUT-}" BUSCTL_EXIT="${BUSCTL_EXIT:-0}" HYPRLAND_EXIT="${HYPRLAND_EXIT:-0}" \
         QS_EXIT="${QS_EXIT:-0}" XDG_RUNTIME_DIR="${RUNTIME_DIR-$run}" \
+        TIDESWAY_V_FAILS="${TIDESWAY_V_FAILS-}" TIDESWAY_NO_K="${TIDESWAY_NO_K-}" TIDESWAY_EXIT="${TIDESWAY_EXIT:-0}" \
         TIDEWM_V_FAILS="${TIDEWM_V_FAILS-}" TIDEWM_NO_K="${TIDEWM_NO_K-}" TIDEWM_EXIT="${TIDEWM_EXIT:-0}" TIDE_MSG_FAILS="${TIDE_MSG_FAILS-}" \
         TIDE_GREETER_AGREETY_DIRS="${AGREETY_DIRS-}" TIDE_GREETER_ICON_DIRS="${ICON_DIRS-$tmp/icons}" \
         ${ON_CONSOLE:+TIDE_GREETER_ON_CONSOLE=1} \
@@ -426,6 +473,52 @@ greeter 0
 check "without tide-msg to end tidewm, the greeter runs on Hyprland" contains "$ran" "args [--config]"
 check "and says why" contains "$out" "can't run $prefix/bin/tide-msg, which ends tidewm"
 mv "$tmp/tide-msg.away" "$prefix/bin/tide-msg" || exit 1
+
+# On tidesway, ahead of tidewm and Hyprland.
+BUSCTL_OUT='s "us"
+s "pc105"
+s "dvorak"
+s "compose:caps"
+'
+BUSCTL_EXIT=0
+GREETER_PATH="$tmp/ts:$tmp/tw:$tmp/stubs:$tmp/sys"
+greeter 0
+check "with tidesway, the greeter prefers it over tidewm" contains "$out" "tide-greeter: the greeter runs on tidesway"
+check "tidesway gets its own config and -k" \
+    contains "$ran" "tidesway [-k] [-c] [$run/tide-greeter-tidesway.conf] [-s]"
+check "tidesway config binds one key to nothing" contains "$ran" "bindsym XF86Tools nop"
+check "tidesway config carries localed's keymap" contains "$ran" "    xkb_layout us
+    xkb_model pc105
+    xkb_variant dvorak
+    xkb_options compose:caps"
+check "qs is told it's on tidesway and tidewm" contains "$ran" "XDG_CURRENT_DESKTOP=tidewm:tidesway"
+check "tidesway ends through tide-msg" test "$msg" = "tide-msg exit"
+check "tidesway runs neither tidewm nor Hyprland" lacks "$ran" "tidewm ["
+
+TIDE_MSG_FAILS=1
+greeter 0
+check "when tide-msg fails on tidesway, SWAYSOCK PID gets SIGTERM" test "$msg" = "tide-msg exit
+tidesway: quit on SIGTERM"
+check "and that's said for tidesway" contains "$out" "tide-msg could not end tidesway; ending it with SIGTERM"
+TIDE_MSG_FAILS=
+
+TIDESWAY_V_FAILS=1
+greeter 0
+check "a tidesway that can't run falls back to tidewm" contains "$ran" "tidewm ["
+check "and says why tidesway was skipped" contains "$out" "tidesway -v failed (tidesway: can't run /opt/tidesway/bin/sway); the greeter runs on tidewm"
+TIDESWAY_V_FAILS=
+
+TIDESWAY_NO_K=1
+GREETER_PATH="$tmp/ts:$tmp/stubs:$tmp/sys"
+greeter 0
+check "a tidesway without -k falls back to Hyprland" contains "$ran" "args [--config]"
+check "and says why" contains "$out" "tidesway is older than -k"
+TIDESWAY_NO_K=
+
+TIDESWAY_EXIT=1 AGREETY_DIRS="$tmp/agreety"
+greeter 0
+check "a tidesway that fails leaves the text login" contains "$out" "could not start: tidesway exited 1"
+TIDESWAY_EXIT=0 AGREETY_DIRS=
 GREETER_PATH=
 
 if command -v shellcheck >/dev/null 2>&1; then
