@@ -2951,6 +2951,17 @@ hl.window_rule({
 hl.window_rule({ name = "no-dim-lone-window", match = { workspace = "w[tv1]" }, no_dim = true })
 hl.window_rule({ name = "no-dim-video", match = { content = "video" }, no_dim = true })
 
+-- Ignore maximize requests from apps (SPEC.md §6.3): Hyprland sends
+-- XDG_TOPLEVEL_STATE_MAXIMIZED to every XDG toplevel on map to hide CSD
+-- (src/protocols/XDGShell.cpp), so apps that remember or echo that state
+-- (such as kitty with remember_window_size) would otherwise reopen maximized.
+-- Super+X, Super+middle-click, and client fullscreen requests still work.
+hl.window_rule({
+    name = "suppress-maximize-events",
+    match = { class = ".*" },
+    suppress_event = "maximize",
+})
+
 -- Which windows cast a shadow is apply_tide_appearance's rules, above.
 
 -- tide's notification popups (SPEC.md §9) show black in a screen
