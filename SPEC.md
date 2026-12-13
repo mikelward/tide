@@ -2460,7 +2460,7 @@ is a platform's other key, with why. The notes under the table say more.
 | fullscreen (§6.3); `fullscreen` | **`Super+Shift+X`** | `Meta+Shift+X` | differs: chromeOS's fullscreen key | `Super+Shift+X` |
 | **restore**, from maximize or fullscreen; `restore` | none | none | — | none |
 | float or tile; `float` | `Super+Shift+F` or `Super+Insert` | `Meta+Shift+F`, `Meta+Ins` | `Search+Shift+F` | `Super+Shift+F`, `Super+Insert` |
-| a floating rule for the window (§6.4); `floating_rule` | **`Super+Alt+F`**: not on tidewm yet | — | — | differs: `Super+Shift+I`, as Super can't take Alt |
+| a floating rule for the window (§6.4); `floating_rule` | **`Super+Alt+F`** | — | — | differs: `Super+Shift+I`, as Super can't take Alt |
 | maximize the window under the pointer | **`Super`+middle-click** | — | — | `Super`+middle-click |
 | resize the master | **drag the edge between the masters and the stack** | the same | differs: a tile's own edge, when let go | differs: a tile's own edge |
 | resize a floating window | **drag its edge or corner** (§6.4) | the same | the same | the same |
@@ -2965,8 +2965,8 @@ reads the settings files the shell writes (`tide-*.lua`).
   before `session.conf` reads your config alone, as before, and the
   journal says to run `make install`.
 - **tide.conf's names.** `tidewm/config_test.sh` checks that `tide.conf`
-  binds every name `hyprland.lua` does, so `keys.json` serves both. It leaves out two:
-  `floating_rule` and `last_layout`, which tidewm has no command for yet.
+  binds every name `hyprland.lua` does, so `keys.json` serves both. It leaves out one:
+  `last_layout`, which tidewm has no command for yet.
   `restore` and `next_attention` have no key, as on Hyprland, but are
   named, with tidewm's `none` for the keys (§6.6). An older tidewm,
   without `none`, reports both lines as errors and loads the rest.

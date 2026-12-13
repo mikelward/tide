@@ -1337,6 +1337,45 @@ run XDG_CURRENT_DESKTOP=tidewm:tide
 check "Hyprland's choice in tidewm's portal config is a problem" \
     contains "$out" "$tmp/config/xdg-desktop-portal/tidewm-portals.conf isn't the one tide ships (default=wlr;gtk under [preferred])"
 
+# tidesway shares tidewm's target, portals and IPC, while naming itself in
+# diagnostic messages and its session entry.
+healthy
+ts=XDG_CURRENT_DESKTOP=tidewm:tidesway:tide
+run "$ts" FAKE_HYPRCTL_FAILS="HYPRLAND_INSTANCE_SIGNATURE not set"
+check "a healthy tidesway session exits 0" test "$status" -eq 0
+check "a healthy tidesway session says so" test "$out" = "No problems found."
+run "$ts" FAKE_WANTS="tide-fcitx5.service"
+check "a missing unit in tidesway's session names tidesway and tidewm's target" \
+    contains "$out" "tide.service doesn't start with the tide (tidesway) session (wayland-session@tide\\x2dtidewm.target doesn't want it)"
+run "$ts" FAKE_TIDEWM_OUTPUTS='[{"name": "eDP-1", "active": true, "rect": {"x": 0, "y": 0, "width": 1920, "height": 1080}}]'
+check "an outdated tidesway missing layer surfaces names tidesway" \
+    contains "$out" "tidesway doesn't list eDP-1's layer surfaces, so its bars weren't counted: update tidesway"
+run "$ts" FAKE_TIDEWM_CONFIG='{"errors":["/c:3: no setting is called bindcode"]}'
+check "a tidesway config error names tidesway" \
+    contains "$out" "tidesway config error: /c:3: no setting is called bindcode: fix it, then reload tidesway's config"
+run "$ts" FAKE_TIDEWM_OUTDATED=0 FAKE_TIDEWM_VERSIONS="tidesway 1.12 (abc) is running, and 1.12 (def) is installed"
+check "an outdated tidesway names tidesway" \
+    contains "$out" "tidesway was updated (tidesway 1.12 (abc) is running, and 1.12 (def) is installed): log out and back in to use it"
+run "$ts" FAKE_TIDEWM_OUTDATED=2 FAKE_TIDEWM_VERSIONS="tide-msg: couldn't tell whether tidesway was updated"
+check "an uncheckable tidesway update names tidesway" \
+    contains "$out" "couldn't tell whether tidesway was updated since login (tide-msg: couldn't tell whether tidesway was updated)"
+run "$ts" FAKE_TIDEMSG_FAILS="SWAYSOCK isn't set, so there's no tidesway to ask"
+check "tidesway not answering names tidesway in bar, config and home checks" \
+    contains "$out" "is tidesway running?"
+check "tidesway config errors message names tidesway" \
+    contains "$out" "so tidesway's config errors aren't checked: is tidesway running?"
+run "$ts" FAKE_TIDEWM_WORKSPACES="not json"
+check "unreadable tidesway workspaces names tidesway" \
+    contains "$out" "couldn't read tidesway's workspaces ("
+mv "$fake/tide-msg" "$tmp/tide-msg.away"
+run "$ts"
+check "on tidesway, missing tide-msg names tidesway" \
+    contains "$out" "no tide-msg, so tidesway's bars, config errors and home aren't checked"
+mv "$tmp/tide-msg.away" "$fake/tide-msg"
+run XDG_CURRENT_DESKTOP=tide:tidesway
+check "tidewm missing before tidesway names tide-tidesway.desktop" \
+    contains "$out" "XDG_CURRENT_DESKTOP is 'tide:tidesway': tidewm must come first, or portals ignore tidewm-portals.conf; start the session from its tide-tidesway.desktop entry"
+
 # xdg-desktop-portal-wlr, which tidewm-portals.conf names (SPEC.md §12):
 # xdg-desktop-portal finds it by its wlr.portal file.
 healthy
