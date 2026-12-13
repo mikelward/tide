@@ -7767,10 +7767,11 @@ ExecStartPre=-$_gh_plymouth deactivate"; then
 
 # --- Main ---
 
-# Only Hyprland's build (TIDE_SETUP_ONLY=hyprland), or only tidewm's
-# (=tidewm), for CI's prebuilt workflow (.github/workflows/prebuilt.yml),
-# which packs what it makes: Hyprland's says why when this release's apt
-# can't build it, and makes nothing where apt's Hyprland is new enough.
+# Only Hyprland's build (TIDE_SETUP_ONLY=hyprland), tidewm's (=tidewm),
+# or tidesway's (=tidesway), for CI's prebuilt workflow
+# (.github/workflows/prebuilt.yml), which packs what it makes: Hyprland's
+# says why when this release's apt can't build it, and makes nothing where
+# apt's Hyprland is new enough.
 if test "${TIDE_SETUP_ONLY:-}" = hyprland; then
     decide_hyprland_build
     if test "$BUILD_NOW" = no; then
@@ -7788,6 +7789,12 @@ fi
 if test "${TIDE_SETUP_ONLY:-}" = tidewm; then
     build_tidewm || error "building tidewm failed; see the warnings above"
     info "Built tidewm in $tw_dir"
+    exit 0
+fi
+# The same for tidesway, which packs $TIDESWAY_PREFIX's build.
+if test "${TIDE_SETUP_ONLY:-}" = tidesway; then
+    build_tidesway || error "building tidesway failed; see the warnings above"
+    info "Built tidesway in $ts_dir"
     exit 0
 fi
 
