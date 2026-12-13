@@ -126,6 +126,54 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # tidesway, and wlroots 0.20 where the release has none, built the same
+  # way into /opt/tidesway, on each distribution setup builds it on.
+  tidesway:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:26.10", "debian:testing", "fedora:45", "archlinux:base"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      # setup clones tidesway's main with git, and runs its root steps with sudo.
+      - run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y sudo git ca-certificates
+          elif command -v dnf >/dev/null; then
+            dnf install -y sudo git
+          else
+            pacman -Syu --noconfirm sudo git
+          fi
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build tidesway
+        env:
+          TIDE_SETUP_ONLY: tidesway
+          SETUP_COLOR: never
+        run: install/tide-setup
+      - name: Pack it
+        id: pack
+        run: |
+          set -eu
+          . /etc/os-release
+          release="${ID}-${VERSION_ID:-${VERSION_CODENAME:-rolling}}"
+          dir=$(readlink /opt/tidesway/current)
+          name="tidesway-${dir}-${release}-$(uname -m).tar.gz"
+          mkdir -p dist
+          tar -C /opt/tidesway -czf "dist/$name" "$dir"
+          (cd dist && sha256sum "$name" > "$name.sha256")
+          cat "dist/$name.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: dist/
+          if-no-files-found: error
+
   # Fedora takes Hyprland from setup's COPR, not a build: this checks the
   # latest Fedora's is new enough for tide's config.
   fedora-hyprland:

@@ -225,4 +225,17 @@ check "and is named, with the command that installs it" has "$output" \
 check "which installs tidesway's" has "$output" "install-session PREFIX=/usr SESSIONS=tide-tidesway'"
 teardown
 
+# CI's prebuilt workflow builds only tidesway, and fails when it can't.
+ts_setup; ARGS=(); run TIDE_SETUP_ONLY=tidesway
+check "only-tidesway: succeeds" test "$status" -eq 0
+check "only-tidesway: builds tidesway" has "$calls" "meson install -C $src/build"
+check "only-tidesway: says where" has "$output" "Built tidesway in $(build)"
+check "only-tidesway: skips tidewm" lacks "$calls" "tidewm.git"
+check "only-tidesway: skips tide's own install" lacks "$calls" "make -C $T/src/tide install"
+teardown
+ts_setup; ARGS=(); run TIDE_SETUP_ONLY=tidesway FAKE_MESON_FAILS=tidesway
+check "only-tidesway: a failed build fails the run" test "$status" -ne 0
+check "only-tidesway: saying why" has "$output" "building tidesway failed"
+teardown
+
 finish
