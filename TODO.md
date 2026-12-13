@@ -1602,11 +1602,14 @@ packaged). It also runs
     `tide prompt-focus` relies on it).
   - Check the backoff live: with hyprpolkitagent started by hand first,
     the shell logs a refusal and takes over once it's stopped.
-  - The requester half of SPEC.md §14.1: Quickshell 0.3.1 keeps polkit's
-    details from the agent ("nothing seems to use them",
-    `src/services/polkit/listener.hpp`), and polkitd puts the requesting
-    process's pid there. It's an upstream change to expose them; then the
-    guard can check the requester descends from the focused window.
+  - The requester half of SPEC.md §14.1: `tide prompt-focus --requester-pid PID`
+    (and `tide-msg --prompt-may-focus --requester-pid PID` / `focus.lua`'s
+    `prompt_may_focus(pid)`) now checks that the last input went to the focused
+    window within 2 s and the requester descends from it. Quickshell 0.3.2 still
+    keeps polkit's `details` dict from the agent ("nothing seems to use them",
+    `src/services/polkit/listener.hpp`), where polkitd puts the requesting
+    process's pid; once upstream exposes it, `shell/PolkitData.qml` can pass
+    `--requester-pid`.
   - Join the ready check, then make it the default and drop the opt-in and
     `tide-shell`'s agent search.
   - A mock for the prompt (`docs/mocks/`), which it's drawn without; it

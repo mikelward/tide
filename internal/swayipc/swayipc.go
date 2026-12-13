@@ -6,12 +6,16 @@
 package swayipc
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -257,6 +261,142 @@ func PromptMayFocus(socket string) (bool, error) {
 		return false, errors.New("tidewm doesn't say whether a prompt may take the keyboard: update tidewm")
 	}
 	return *seats[0].PromptMayFocus, nil
+}
+
+// procDir is where process parent PIDs are read from; tests override it.
+var procDir = "/proc"
+
+// promptInputMaxAgeMS is SPEC.md §14.1's 2 s window between your last key
+// or click in the focused window and a polkit prompt taking focus.
+const promptInputMaxAgeMS = 2000
+
+// PromptMayFocusFor checks SPEC.md §14.1 in full for a polkit request from
+// requesterPID: your last input (key or button) went to the currently
+// focused window within 2 s, and requesterPID equals or descends from that
+// window's process. It fails closed on missing input, stale input, a
+// window without a PID, or an exited/unrelated requester, returning an
+// error only when requesterPID is invalid or the compositor can't be read.
+func PromptMayFocusFor(socket string, requesterPID int) (bool, error) {
+	if requesterPID <= 1 {
+		return false, fmt.Errorf("expected a requester pid > 1, got %d", requesterPID)
+	}
+	seatsReply, err := Send(socket, GetSeats, nil)
+	if err != nil {
+		return false, err
+	}
+	var seats []struct {
+		LastInput json.RawMessage `json:"last_input"`
+	}
+	if err := json.Unmarshal(seatsReply, &seats); err != nil {
+		return false, fmt.Errorf("couldn't read the seats %q: %w", seatsReply, err)
+	}
+	if len(seats) == 0 || len(seats[0].LastInput) == 0 {
+		return false, errors.New("tidewm doesn't report last_input: update tidewm")
+	}
+	if bytes.Equal(bytes.TrimSpace(seats[0].LastInput), []byte("null")) {
+		return false, nil
+	}
+	var last struct {
+		Type    string `json:"type"`
+		Window  *int64 `json:"window"`
+		MsecAgo *int64 `json:"msec_ago"`
+	}
+	if err := json.Unmarshal(seats[0].LastInput, &last); err != nil {
+		return false, fmt.Errorf("couldn't read last_input %q: %w", seats[0].LastInput, err)
+	}
+	if (last.Type != "key" && last.Type != "button") || last.Window == nil || *last.Window <= 0 ||
+		last.MsecAgo == nil || *last.MsecAgo < 0 || *last.MsecAgo > promptInputMaxAgeMS {
+		return false, nil
+	}
+	treeReply, err := Send(socket, GetTree, nil)
+	if err != nil {
+		return false, err
+	}
+	var root treeNode
+	if err := json.Unmarshal(treeReply, &root); err != nil {
+		return false, fmt.Errorf("couldn't read the tree %q: %w", treeReply, err)
+	}
+	focused := findFocusedWindow(&root)
+	if focused == nil || focused.ID != *last.Window || focused.PID == nil || *focused.PID <= 1 {
+		return false, nil
+	}
+	return descendsFrom(requesterPID, *focused.PID), nil
+}
+
+type treeNode struct {
+	ID            int64      `json:"id"`
+	PID           *int       `json:"pid"`
+	Focused       bool       `json:"focused"`
+	Nodes         []treeNode `json:"nodes"`
+	FloatingNodes []treeNode `json:"floating_nodes"`
+}
+
+// findFocusedWindow returns the focused window node in GET_TREE, searching
+// both tiled and floating children. Outputs and workspaces can also carry
+// focused=true, so only nodes with a positive PID count as windows.
+func findFocusedWindow(n *treeNode) *treeNode {
+	if n.Focused && n.PID != nil && *n.PID > 0 {
+		return n
+	}
+	for i := range n.Nodes {
+		if found := findFocusedWindow(&n.Nodes[i]); found != nil {
+			return found
+		}
+	}
+	for i := range n.FloatingNodes {
+		if found := findFocusedWindow(&n.FloatingNodes[i]); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// parentPID reads pid's parent from /proc/<pid>/stat, returning (0, false)
+// if the process has exited, can't be read, or has no valid parent > 1.
+func parentPID(pid int) (int, bool) {
+	data, err := os.ReadFile(filepath.Join(procDir, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		// A process that has exited or isn't readable has no parent to walk.
+		return 0, false
+	}
+	s := string(data)
+	// The comm field in parentheses may contain spaces and ')'; read after the last ')'.
+	closeParen := strings.LastIndexByte(s, ')')
+	if closeParen < 0 || closeParen+1 >= len(s) {
+		return 0, false
+	}
+	fields := strings.Fields(s[closeParen+1:])
+	// fields[0] is state, fields[1] is ppid.
+	if len(fields) < 2 {
+		return 0, false
+	}
+	ppid, err := strconv.Atoi(fields[1])
+	if err != nil || ppid <= 1 || ppid == pid {
+		return 0, false
+	}
+	return ppid, true
+}
+
+// descendsFrom reports whether pid equals ancestor or descends from it
+// within 64 parent steps.
+func descendsFrom(pid, ancestor int) bool {
+	if pid <= 1 || ancestor <= 1 {
+		return false
+	}
+	if pid == ancestor {
+		return true
+	}
+	for i := 0; i < 64; i++ {
+		next, ok := parentPID(pid)
+		if !ok {
+			return false
+		}
+		if next == ancestor {
+			return true
+		}
+		pid = next
+	}
+	return false
 }
 
 // Word makes s one argument of a command, as tidewm reads one: as it is,

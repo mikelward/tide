@@ -304,6 +304,32 @@ local function fake_proc(parents)
     return root
 end
 
+test("prompt_may_focus with a requester pid requires a recent key in the focused window and process ancestry", function()
+    local m = load()
+    m.proc = fake_proc({ [300] = 200, [200] = 100, [999] = 1 })
+    local term = window("kitty", 100)
+    local other = window("firefox", 500)
+    focused(term, FFM)
+    eq(m.prompt_may_focus(300), false, "before any key")
+    fire("input.keyboard.key", 28, 5000, 1)
+    eq(m.prompt_may_focus(100), true, "the focused window's own process")
+    eq(m.prompt_may_focus(300), true, "a descendant of the focused window")
+    eq(m.prompt_may_focus(999), false, "an unrelated background process")
+    focused(other, FFM)
+    eq(m.prompt_may_focus(300), false, "focus moved away after the key press")
+    eq(m.prompt_may_focus(500), false, "the key press didn't go to the newly focused window")
+    focused(term, FFM)
+    now = now + 3
+    eq(m.prompt_may_focus(300), false, "after prompt_seconds")
+    focused(nil, FFM)
+    fire("input.keyboard.key", 28, 5000, 1)
+    eq(m.prompt_may_focus(300), false, "key pressed with no focused window")
+    for _, bad in ipairs({ 0, 1, -5, 1.5, "300" }) do
+        local ok = pcall(m.prompt_may_focus, bad)
+        eq(ok, false, "rejects invalid requester pid " .. tostring(bad))
+    end
+end)
+
 test("a window from a command the shell ran takes that shell's grant", function()
     local m = load()
     m.proc = fake_proc({ [300] = 200, [200] = 150 })

@@ -3,9 +3,12 @@ package swayipc
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,5 +242,154 @@ func TestSubscribeSaysAnEventWasCutShort(t *testing.T) {
 	err = Subscribe(path, []string{"input"}, func([]byte) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "cut short") {
 		t.Fatalf("got %v, want the event cut short", err)
+	}
+}
+
+func fakeProc(t *testing.T, parents map[int]int) {
+	t.Helper()
+	dir := t.TempDir()
+	for pid, ppid := range parents {
+		pdir := filepath.Join(dir, strconv.Itoa(pid))
+		if err := os.MkdirAll(pdir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// Include spaces and ')' in the comm field to verify LastIndexByte(')').
+		stat := fmt.Sprintf("%d (my (app) x) S %d 1 1 0\n", pid, ppid)
+		if err := os.WriteFile(filepath.Join(pdir, "stat"), []byte(stat), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := procDir
+	procDir = dir
+	t.Cleanup(func() { procDir = saved })
+}
+
+func TestPromptMayFocusFor(t *testing.T) {
+	fakeProc(t, map[int]int{300: 200, 200: 100, 999: 1, 700: 701, 701: 700})
+	tiledTree := `{"id":1,"focused":false,"nodes":[{"id":2,"focused":true,"nodes":[{"id":10,"focused":true,"pid":100,"nodes":[],"floating_nodes":[]},{"id":11,"focused":false,"pid":500,"nodes":[],"floating_nodes":[]}],"floating_nodes":[]}],"floating_nodes":[]}`
+	floatingTree := `{"id":1,"focused":false,"nodes":[{"id":2,"focused":true,"nodes":[],"floating_nodes":[{"id":20,"focused":true,"pid":100,"nodes":[],"floating_nodes":[]}]}],"floating_nodes":[]}`
+
+	cases := []struct {
+		name    string
+		seats   string
+		tree    string
+		pid     int
+		want    bool
+		wantErr bool
+	}{
+		{
+			name:  "key_descendant",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":150},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   300,
+			want:  true,
+		},
+		{
+			name:  "key_self_at_limit",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":2000},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   100,
+			want:  true,
+		},
+		{
+			name:  "click_floating",
+			seats: `[{"name":"seat0","last_input":{"type":"button","window":20,"msec_ago":400},"prompt_may_focus":false}]`,
+			tree:  floatingTree,
+			pid:   300,
+			want:  true,
+		},
+		{
+			name:  "unrelated_pid",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":100},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   999,
+			want:  false,
+		},
+		{
+			name:  "exited_pid",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":100},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   888,
+			want:  false,
+		},
+		{
+			name:  "parent_cycle",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":100},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   700,
+			want:  false,
+		},
+		{
+			name:  "focus_moved",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":11,"msec_ago":100},"prompt_may_focus":true}]`,
+			tree:  tiledTree,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:  "stale_input",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":2001},"prompt_may_focus":false}]`,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:  "negative_age",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":10,"msec_ago":-1},"prompt_may_focus":false}]`,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:  "null_last_input",
+			seats: `[{"name":"seat0","last_input":null,"prompt_may_focus":false}]`,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:  "null_window",
+			seats: `[{"name":"seat0","last_input":{"type":"key","window":null,"msec_ago":50},"prompt_may_focus":true}]`,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:  "unknown_type",
+			seats: `[{"name":"seat0","last_input":{"type":"touch","window":10,"msec_ago":50},"prompt_may_focus":false}]`,
+			pid:   300,
+			want:  false,
+		},
+		{
+			name:    "missing_last_input",
+			seats:   `[{"name":"seat0","prompt_may_focus":true}]`,
+			pid:     300,
+			wantErr: true,
+		},
+		{
+			name:    "invalid_pid",
+			seats:   `[{"name":"seat0","last_input":null}]`,
+			pid:     1,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := []string{tc.seats}
+			if tc.tree != "" {
+				replies = append(replies, tc.tree)
+			}
+			tidewm := swayipctest.New(t, replies...)
+			got, err := PromptMayFocusFor(tidewm.Socket, tc.pid)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("got %v, nil; want error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
