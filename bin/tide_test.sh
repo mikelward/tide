@@ -624,6 +624,12 @@ run FAKE_HYPRCTL_REPLY=true "$qs" prompt-focus
 check "prompt-focus exits 0 when the guard lets the prompt focus" test $? -eq 0
 check "prompt-focus asks the guard with repl, which returns its answer" \
     test "$(cat "$log")" = 'hyprctl repl tide_focus.prompt_may_focus()'
+run FAKE_HYPRCTL_REPLY=true "$qs" prompt-focus --requester-pid 4321
+check "prompt-focus --requester-pid passes the pid to Hyprland's guard" \
+    test "$?:$(cat "$log")" = '0:hyprctl repl tide_focus.prompt_may_focus(4321)'
+run FAKE_HYPRCTL_REPLY=false "$qs" prompt-focus --requester-pid=4321
+check "prompt-focus --requester-pid=PID works too" \
+    test "$?:$(cat "$log")" = '1:hyprctl repl tide_focus.prompt_may_focus(4321)'
 run FAKE_HYPRCTL_REPLY=false "$qs" prompt-focus
 check "prompt-focus exits 1 when the guard says no" test $? -eq 1
 check "a no is an answer, not an error" test ! -s "$tmp/err"
@@ -651,7 +657,15 @@ check "and says why" contains "$(cat "$tmp/err")" "tide displays: couldn't turn 
 run "$qs" displays dim
 check "displays takes only on or off" test $? -eq 2 -a ! -s "$log"
 run "$qs" prompt-focus now
-check "prompt-focus takes no arguments" test $? -eq 2
+check "prompt-focus takes no positional arguments" test $? -eq 2
+for bad in "" "0" "1" "012" "abc" "-5"; do
+    run "$qs" prompt-focus --requester-pid "$bad"
+    check "prompt-focus rejects --requester-pid '$bad'" test $? -eq 2 -a ! -s "$log"
+    run "$qs" prompt-focus "--requester-pid=$bad"
+    check "prompt-focus rejects --requester-pid='$bad'" test $? -eq 2 -a ! -s "$log"
+done
+run "$qs" prompt-focus --requester-pid
+check "prompt-focus rejects --requester-pid without a value" test $? -eq 2 -a ! -s "$log"
 
 # In tidewm's session (SPEC.md §5.3), the guard and the focused workspace
 # are tidewm's, asked through tide-msg, and Hyprland is never asked.
@@ -718,6 +732,12 @@ check "on tidewm, tide workspace prints tidewm's focused one" test "$(cat "$tmp/
 run "$tw" "$qs" prompt-focus
 check "on tidewm, prompt-focus exits 0 when tidewm's guard lets the prompt focus" test $? -eq 0
 check "it asks tidewm, not Hyprland" test "$(cat "$log")" = "tide-msg --prompt-may-focus"
+run "$tw" "$qs" prompt-focus --requester-pid 4321
+check "on tidewm, prompt-focus --requester-pid forwards the pid to tide-msg" \
+    test "$?:$(cat "$log")" = "0:tide-msg --prompt-may-focus --requester-pid 4321"
+run "$tw" FAKE_TIDEWM_PROMPT=1 "$qs" prompt-focus --requester-pid=4321
+check "on tidewm, prompt-focus --requester-pid=PID forwards the pid and status" \
+    test "$?:$(cat "$log")" = "1:tide-msg --prompt-may-focus --requester-pid 4321"
 run "$tw" FAKE_TIDEWM_PROMPT=1 "$qs" prompt-focus
 check "on tidewm, prompt-focus exits 1 when tidewm's guard says no" test $? -eq 1
 check "and says nothing" test ! -s "$tmp/err"

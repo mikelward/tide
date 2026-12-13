@@ -464,12 +464,28 @@ local function class_in(w, classes)
 end
 
 -- Whether a polkit prompt opening now follows a key press (§14.1). Lua
--- sees key presses but not clicks, and not which process asked, so this is
--- the keyboard half of the rule: a prompt after a click waits. The shell's
--- own agent asks it too, through `tide prompt-focus`, before its prompt
--- takes the keyboard.
-function M.prompt_may_focus()
-    return state.last_key ~= nil and M.clock() - state.last_key <= state.opts.prompt_seconds
+-- sees key presses but not clicks; with requester_pid given, it also checks
+-- that the key went to the currently focused window and requester_pid
+-- descends from that window's process. The shell's own agent asks it too,
+-- through `tide prompt-focus`, before its prompt takes the keyboard.
+function M.prompt_may_focus(requester_pid)
+    if requester_pid ~= nil and (math.type(requester_pid) ~= "integer" or requester_pid <= 1) then
+        error("tide_focus.prompt_may_focus: expected a process id, got " .. tostring(requester_pid), 2)
+    end
+    if state.last_key == nil or M.clock() - state.last_key > state.opts.prompt_seconds then
+        return false
+    end
+    if requester_pid == nil then
+        return true
+    end
+    if not state.active or not state.active.address or state.last_key_address ~= state.active.address then
+        return false
+    end
+    local active_pid = state.active.pid
+    if math.type(active_pid) ~= "integer" or active_pid <= 1 then
+        return false
+    end
+    return descends(requester_pid, active_pid)
 end
 
 -- An agent's prompt window: one right after a key press takes focus;
@@ -853,6 +869,7 @@ function M.on_key(_, _, key_state)
     if key_state == 1 then
         cancel_grants("a key press")
         state.last_key = M.clock()
+        state.last_key_address = state.active and state.active.address or nil
     end
 end
 
@@ -1133,6 +1150,7 @@ function M.setup(opts)
     end
     state.opts = merged
     state.last_key = nil
+    state.last_key_address = nil
     state.grants = {}
     state.active = nil
     state.workspace = active_workspace_id()

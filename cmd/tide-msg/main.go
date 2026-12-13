@@ -12,10 +12,13 @@
 //
 // prints the focused workspace's name.
 //
-//	tide-msg --prompt-may-focus
+//	tide-msg --prompt-may-focus [--requester-pid PID]
 //
 // exits 0 if a polkit prompt opening now may take the keyboard, by
-// tidewm's focus guard, and 1 if not, for tide prompt-focus.
+// tidewm's focus guard, and 1 if not, for tide prompt-focus. With
+// --requester-pid PID, it checks SPEC.md §14.1 in full: your last key or
+// click went to the focused window within 2 s, and PID descends from
+// that window's process.
 //
 //	tide-msg --type QUERY
 //
@@ -186,6 +189,7 @@ func run(args []string, env []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	focused := flags.Bool("focused-workspace", false, "print the focused workspace's name")
 	prompt := flags.Bool("prompt-may-focus", false, "exit 0 if a polkit prompt may take the keyboard now, 1 if not")
+	requesterPID := flags.Int("requester-pid", 0, "with --prompt-may-focus, require `PID` to descend from the focused window and your last key or click to have gone there within 2 s")
 	query := flags.String("type", "", "print the reply to the query `QUERY` (get_outputs, get_config and the rest), as JSON")
 	subscribe := flags.String("subscribe", "", "print each of the `EVENTS`, comma-separated, as a line of JSON, until tidewm exits")
 	isOutdated := flags.Bool("outdated", false, "exit 0 if the tidewm running isn't the one installed, 1 if it is")
@@ -193,6 +197,12 @@ func run(args []string, env []string, stdout, stderr io.Writer) int {
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
+	requesterSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "requester-pid" {
+			requesterSet = true
+		}
+	})
 	kind, known := swayipc.Queries[*query]
 	modes := 0
 	for _, on := range []bool{*focused, *prompt, *isOutdated, *query != "", *subscribe != "", flags.NArg() > 0} {
@@ -201,10 +211,11 @@ func run(args []string, env []string, stdout, stderr io.Writer) int {
 		}
 	}
 	events := strings.Split(*subscribe, ",")
-	if modes != 1 || (*query != "" && !known) || (*subscribe != "" && slices.Contains(events, "")) || (*ifCurrent && flags.NArg() == 0) {
+	if modes != 1 || (*query != "" && !known) || (*subscribe != "" && slices.Contains(events, "")) ||
+		(*ifCurrent && flags.NArg() == 0) || (requesterSet && (!*prompt || *requesterPID <= 1)) {
 		fmt.Fprintln(stderr, "usage: tide-msg [--if-current] [--] COMMAND...")
 		fmt.Fprintln(stderr, "       tide-msg --focused-workspace")
-		fmt.Fprintln(stderr, "       tide-msg --prompt-may-focus")
+		fmt.Fprintln(stderr, "       tide-msg --prompt-may-focus [--requester-pid PID]")
 		fmt.Fprintln(stderr, "       tide-msg --outdated")
 		fmt.Fprintln(stderr, "       tide-msg --type get_workspaces|get_outputs|get_tree|get_version|get_config|get_inputs|get_seats|get_bindings|get_named_bindings")
 		fmt.Fprintln(stderr, "       tide-msg --subscribe EVENT[,EVENT...]")
@@ -216,7 +227,15 @@ func run(args []string, env []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *prompt {
-		may, err := swayipc.PromptMayFocus(socket)
+		var (
+			may bool
+			err error
+		)
+		if requesterSet {
+			may, err = swayipc.PromptMayFocusFor(socket, *requesterPID)
+		} else {
+			may, err = swayipc.PromptMayFocus(socket)
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "tide-msg: couldn't ask tidewm at %s whether a prompt may take the keyboard: %v\n", socket, err)
 			return 2

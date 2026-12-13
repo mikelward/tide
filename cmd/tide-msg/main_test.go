@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -120,6 +121,34 @@ func TestPromptMayFocusIsTheExitStatus(t *testing.T) {
 	}
 }
 
+func TestPromptMayFocusWithRequesterPID(t *testing.T) {
+	self := os.Getpid()
+	seatClick := `[{"name":"seat0","last_input":{"type":"button","window":42,"msec_ago":120},"prompt_may_focus":false}]`
+	treeSelf := `{"id":1,"focused":false,"nodes":[{"id":42,"focused":true,"pid":` + strconv.Itoa(self) + `,"nodes":[],"floating_nodes":[]}],"floating_nodes":[]}`
+	treeOther := `{"id":1,"focused":false,"nodes":[{"id":42,"focused":true,"pid":999999999,"nodes":[],"floating_nodes":[]}],"floating_nodes":[]}`
+
+	tidewm := swayipctest.New(t, seatClick, treeSelf)
+	status, out, errOut := tideMsg([]string{"SWAYSOCK=" + tidewm.Socket}, "--prompt-may-focus", "--requester-pid", strconv.Itoa(self))
+	if status != 0 || out != "" || errOut != "" {
+		t.Fatalf("allowed requester: status %d, out %q, err %q", status, out, errOut)
+	}
+	if got := tidewm.Sent(); len(got) != 2 || got[0].Type != 101 || got[1].Type != 4 {
+		t.Fatalf("sent %v, want GET_SEATS then GET_TREE", got)
+	}
+
+	tidewm = swayipctest.New(t, seatClick, treeOther)
+	status, out, errOut = tideMsg([]string{"SWAYSOCK=" + tidewm.Socket}, "--prompt-may-focus", "--requester-pid="+strconv.Itoa(self))
+	if status != 1 || out != "" || errOut != "" {
+		t.Fatalf("unrelated requester: status %d, out %q, err %q", status, out, errOut)
+	}
+
+	old := swayipctest.New(t, `[{"name":"seat0","prompt_may_focus":true}]`)
+	status, _, errOut = tideMsg([]string{"SWAYSOCK=" + old.Socket}, "--prompt-may-focus", "--requester-pid", strconv.Itoa(self))
+	if status != 2 || !strings.Contains(errOut, "last_input") {
+		t.Fatalf("old compositor: status %d, err %q", status, errOut)
+	}
+}
+
 // installed puts a tidewm that says `says` for -v, as dwl does, to stderr
 // and exiting 1, in a directory of its own, and returns PATH naming it.
 func installed(t *testing.T, says string) string {
@@ -216,6 +245,8 @@ func TestAPlainReloadIsSentWhateverIsInstalled(t *testing.T) {
 
 func TestUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"--focused-workspace", "nop"}, {"--nope"}, {"--prompt-may-focus", "--focused-workspace"},
+		{"--requester-pid", "123"}, {"--focused-workspace", "--requester-pid", "123"},
+		{"--prompt-may-focus", "--requester-pid", "0"}, {"--prompt-may-focus", "--requester-pid", "1"}, {"--prompt-may-focus", "--requester-pid", "-5"},
 		{"--type", "get_marks"}, {"--type", "get_config", "nop"}, {"--type", "get_config", "--focused-workspace"},
 		{"--outdated", "nop"}, {"--if-current"}, {"--if-current", "--outdated"}, {"--if-current", "--type", "get_config"},
 		{"--subscribe", "input", "nop"}, {"--subscribe", "input", "--type", "get_inputs"}, {"--subscribe", "input,"}} {

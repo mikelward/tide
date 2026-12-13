@@ -240,15 +240,18 @@
 #     said on stderr and in a notification, and exits 1. Outside a tide
 #     session it does nothing, and exits 2.
 #
-#   tide prompt-focus
+#   tide prompt-focus [--requester-pid PID]
 #
 #     Asks the focus guard whether a polkit prompt opening now may take
 #     the keyboard (SPEC.md §14.1): exits 0 if you pressed a key in the last
-#     2 s, so the prompt follows your pkexec or button, and 1 if not. The
-#     shell's polkit agent asks it, and otherwise offers the prompt through
-#     a notification. Exits 2, saying why, if it can't tell: outside a tide
-#     session, or when the guard can't be asked. In tidewm's session it
-#     asks tidewm's guard, through tide-msg.
+#     2 s (or, with --requester-pid PID on tidesway/tidewm, pressed a key or
+#     clicked in the focused window within 2 s and PID descends from that
+#     window's process; on Hyprland, pressed a key in that window within
+#     prompt_seconds and PID descends from it), and 1 if not. The shell's
+#     polkit agent asks it, and otherwise offers the prompt through a
+#     notification. Exits 2, saying why, if it can't tell: outside a tide
+#     session, or when the guard can't be asked. In tidewm's and tidesway's
+#     sessions it asks the compositor's guard, through tide-msg.
 #
 #   tide keyboards
 #
@@ -332,7 +335,7 @@ usage() {
     echo "       $prog idle-suspend [--unplugged | --cancel]" >&2
     echo "       $prog displays off | on" >&2
     echo "       $prog reload" >&2
-    echo "       $prog prompt-focus" >&2
+    echo "       $prog prompt-focus [--requester-pid PID]" >&2
     echo "       $prog keyboards" >&2
     echo "       $prog caps-lock" >&2
     echo "       $prog clipboard store | list | copy ID | put TEXT | delete ID | wipe" >&2
@@ -1707,19 +1710,47 @@ reload() {
 }
 
 prompt_focus() {
-    test $# -eq 0 || usage
+    has_requester_pid=no
+    requester_pid=
+    while test $# -gt 0; do
+        case "$1" in
+            --requester-pid)
+                test $# -ge 2 || usage
+                has_requester_pid=yes
+                requester_pid=$2
+                shift 2
+                ;;
+            --requester-pid=*)
+                has_requester_pid=yes
+                requester_pid=${1#--requester-pid=}
+                shift
+                ;;
+            *) usage ;;
+        esac
+    done
+    if test "$has_requester_pid" = yes; then
+        case "$requester_pid" in
+            '' | 0* | *[!0-9]*) usage ;;
+        esac
+        test "$requester_pid" -gt 1 || usage
+    fi
     if ! in_tide; then
         echo "$prog prompt-focus: not in a tide session, so there's no focus guard to ask" >&2
         exit 2
     fi
-    # tidewm's guard answers through GET_SEATS's prompt_may_focus.
+    # tidewm's and tidesway's guard answers through GET_SEATS (and GET_TREE
+    # with --requester-pid).
     if in_tidewm; then
         if ! command -v tide-msg >/dev/null 2>&1; then
             echo "$prog prompt-focus: no tide-msg, so couldn't ask the focus guard (make install builds it)" >&2
             exit 2
         fi
         status=0
-        err=$(tide-msg --prompt-may-focus 2>&1) || status=$?
+        if test -n "$requester_pid"; then
+            err=$(tide-msg --prompt-may-focus --requester-pid "$requester_pid" 2>&1) || status=$?
+        else
+            err=$(tide-msg --prompt-may-focus 2>&1) || status=$?
+        fi
         case $status in
             0 | 1) exit "$status" ;;
         esac
@@ -1730,7 +1761,7 @@ prompt_focus() {
         echo "$prog prompt-focus: no hyprctl, so couldn't ask the focus guard" >&2
         exit 2
     fi
-    reply=$(hyprctl repl "tide_focus.prompt_may_focus()" 2>&1)
+    reply=$(hyprctl repl "tide_focus.prompt_may_focus($requester_pid)" 2>&1)
     case "$reply" in
         true) exit 0 ;;
         false) exit 1 ;;
