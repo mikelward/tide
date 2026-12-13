@@ -892,13 +892,13 @@ flowchart TD
   tidesway runs swaybg only for an `output ... bg` line, where sway runs
   one always; it would run in the compositor's unit, beside the shell's
   wallpaper, so `tide doctor` names one there and what starts it.
-  `install/tide-setup` builds tidesway's latest `main`, as it builds
-  tidewm's, unless given `--no-tidesway`: with meson, into
-  `/opt/tidesway`, with only its `tidesway` command linked onto `PATH`,
-  so a distro's `sway` stays the one `sway` names. Where the distro has no
-  wlroots 0.20, it builds one into tidesway's build too. It installs the
-  entry where a `tidesway` that runs is (`tidesway -v`, its sway's
-  `--version`). Still being built: no one has logged in to it yet.
+  `install/tide-setup` builds tidesway's latest `main` by default, unless
+  given `--no-tidesway` (while Hyprland and tidewm are opt-in via
+  `--hyprland` and `--tidewm`): with meson, into `/opt/tidesway`, with only
+  its `tidesway` command linked onto `PATH`, so a distro's `sway` stays the
+  one `sway` names. Where the distro has no wlroots 0.20, it builds one
+  into tidesway's build too. It installs the entry where a `tidesway` that
+  runs is (`tidesway -v`, its sway's `--version`).
 
 ### 5.4 Guards that keep it that way
 
@@ -7264,8 +7264,8 @@ light/dark switch.
 | **tideco** | tide for Chrome: tiling on chromeOS. On Linux it can list the browser's tabs in the Windows tab, as tide's own connector does (§8.3). |
 | **scripts** | `setup`, which runs tide's installer through `setup-tide`, then its owner's extras: the launcher scripts' desktop entries, the GDM hostname banner and the retired lid drop-ins' cleanup. `screenshot` gains a Wayland path. `lock-screensaver` goes through `loginctl lock-session` on Wayland. `setup --purge-obsolete` learns about packages tide replaces. |
 | **river window manager** (later, not created) | The Go window manager §21.2 records, under Apache-2.0, if river gains what tide needs. It doesn't exist yet; creating it is §21.2's first step, and this row and the repo guidance's list of repos are updated then. |
-| **tidewm** | mikelward/tidewm: tide's fork of dwl, in C on wlroots 0.20, on upstream's history, under dwl's GPL-3.0-or-later license. It carries tide's workspaces, sway's config syntax and sway's IPC, and runs tide's login screen where it's installed, and tide's tidewm session beside Hyprland's (§3.6, §5.3); §21.1 records how it came about. tide ships its session, `tidewm/tide.conf` and `tide-msg`, and the installer builds it, unless told `--no-tidewm`. |
-| **tidesway** | mikelward/tidesway: tide's fork of sway, which reads tidewm's config and speaks its IPC, for tide's tidesway session (§5.3). Still being built. The installer builds it, unless told `--no-tidesway`. |
+| **tidewm** | mikelward/tidewm: tide's fork of dwl, in C on wlroots 0.20, on upstream's history, under dwl's GPL-3.0-or-later license. It carries tide's workspaces, sway's config syntax and sway's IPC, and runs tide's login screen where it's installed, and tide's tidewm session (§3.6, §5.3); §21.1 records how it came about. tide ships its session, `tidewm/tide.conf` and `tide-msg`, and the installer builds it when given `--tidewm`. |
+| **tidesway** | mikelward/tidesway: tide's fork of sway, which reads tidewm's config and speaks its IPC, for tide's tidesway session (§5.3). The installer builds it by default, unless told `--no-tidesway`. |
 | **tide-kde** | tide on KDE Plasma: tide's tiling, workspaces, dimming inactive windows and keys as a KWin 6 script, with a layout widget for Plasma's panel. tide's launcher on Plasma and `tide-kde.service` stay here (§8.5). |
 | **tidemo** | tide on macOS: tide's tiling desktop and tide for Chrome's launcher and dashboard, as a Hammerspoon setup. It copies the city list (§16) and shares `settingssearch.mjs`. |
 

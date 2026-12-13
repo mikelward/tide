@@ -1373,8 +1373,8 @@ it (maintainer, 2026-11-14).
 - [x] A dim strength set on tidewm and then unset on tidesway stays, from
       tidewm's own `tide-appearance.conf`, which the config both read
       still includes, until the next tidewm session writes it again.
-- [x] `install/tide-setup` builds tidesway, as it builds tidewm.
-- [ ] A login on a real machine: nothing has run there yet.
+- [x] `install/tide-setup` builds tidesway by default (with Hyprland and tidewm opt-in).
+- [x] A login on a real machine: running as a daily driver.
 
 ## One default dim on both compositors (SPEC.md §6.2)
 

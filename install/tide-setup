@@ -6,14 +6,14 @@
 # given, nothing here changes how you log in: the display manager stays,
 # with tide as one more session. It:
 #
-# - installs the session's packages: Hyprland, hypridle, uwsm, the Hyprland
-#   and GTK portals, Go (to build tide-grant), and, until the
-#   Quickshell shell lands, the transitional owners (waybar, swaync) and the
-#   tools conf's Hyprland config calls. A package the distro doesn't have
-#   is reported and the rest still install; swww and swaybg each draw the
-#   wallpaper, so one missing beside the other (swww on Ubuntu 26.04) isn't
-#   reported. Fedora gets Hyprland and uwsm from the lionheartp/Hyprland
-#   COPR;
+# - installs the session's packages: hypridle, hyprlock, uwsm, the GTK
+#   portal (and Hyprland and its portal with --hyprland), Go (to build
+#   tide-grant), and, until the Quickshell shell lands, the transitional
+#   owners (waybar, swaync) and the tools tide's config calls. A package the
+#   distro doesn't have is reported and the rest still install; swww and
+#   swaybg each draw the wallpaper, so one missing beside the other (swww on
+#   Ubuntu 26.04) isn't reported. Fedora gets uwsm, hypridle, hyprlock (and
+#   Hyprland with --hyprland) from the lionheartp/Hyprland COPR;
 # - adds you to the video group, which the brightness keys need where
 #   brightnessctl writes the backlight itself (Debian, Ubuntu);
 # - installs Quickshell, which draws tide's own shell (the bar so far),
@@ -23,11 +23,11 @@
 #   pinned release from source into /opt/quickshell (see
 #   build_quickshell). Without it the bar can't run, and waybar stays the
 #   bar;
-# - on Debian and Ubuntu, where apt's Hyprland is older than the 0.56.2 tide
-#   needs, builds Hyprland and the hyprwm libraries it needs from
-#   source, at pinned tags, into /opt/hyprland (see build_hyprland). Both
-#   builds are outside $HOME because the greeter runs them too, as greetd's
-#   own user, which can't read a home directory;
+# - with --hyprland on Debian and Ubuntu, where apt's Hyprland is older
+#   than the 0.56.2 tide needs, builds Hyprland and the hyprwm libraries it
+#   needs from source, at pinned tags, into /opt/hyprland (see
+#   build_hyprland). Builds live outside $HOME because the greeter runs them
+#   too, as greetd's own user, which can't read a home directory;
 # - installs fcitx5 and, once tide is fetched, builds tide's own add-on
 #   for it, tide-accents, from the tide checkout and installs it as root
 #   (see build_tide_accents), so holding a letter offers its accents in
@@ -37,20 +37,20 @@
 #   left installed, just no longer the input method. It hides fcitx5's
 #   autostart entry, which would start it in Plasma too, and Schnelle
 #   Umlaute's overlay's (see hide_fcitx5_autostart);
-# - unless --no-tidewm, builds tidewm, tide's fork of dwl, from its latest main,
-#   into /opt/tidewm, rebuilding only once main has moved, and links it onto
-#   PATH, and installs wlroots' portal for screen sharing, so the tide
-#   (tidewm) session, an option beside Hyprland's, shows at the login
-#   screen (see build_tidewm). It builds against wlroots 0.20: the distro's
-#   on Debian testing and Arch, and where the distro has none (Ubuntu
-#   26.04, Debian 13, a Fedora without it), one built from pinned tags into
-#   tidewm's own build (see install/wlroots);
-# - unless --no-tidesway, builds tidesway, tide's fork of sway, the same
-#   way, from its latest main, with meson, into /opt/tidesway, and links its
-#   tidesway command onto PATH, so the tide (tidesway) session shows at the
-#   login screen (see build_tidesway). Each session, Hyprland's, tidewm's
-#   and tidesway's, shows at the login screen only once its compositor is
-#   installed, and setup warns about one that couldn't be;
+# - unless --no-tidesway, builds tidesway, tide's fork of sway, from its
+#   latest main, with meson, into /opt/tidesway, rebuilding only once main
+#   has moved, and links its tidesway command onto PATH, and installs
+#   wlroots' portal for screen sharing, so the tide (tidesway) session shows
+#   at the login screen (see build_tidesway). It builds against wlroots
+#   0.20: the distro's on Debian testing and Arch, and where the distro has
+#   none (Ubuntu 26.04, Debian 13, a Fedora without it), one built from
+#   pinned tags into tidesway's own build (see install/wlroots);
+# - with --tidewm, builds tidewm, tide's fork of dwl, the same way from its
+#   latest main into /opt/tidewm and links it onto PATH, so the tide
+#   (tidewm) session shows at the login screen too (see build_tidewm). Each
+#   session, tidesway's, tidewm's and Hyprland's, shows at the login screen
+#   only once its compositor is installed, and setup warns about one that
+#   was asked for and couldn't be;
 # - runs this checkout's `make install` (the
 #   layout, the focus guard, the user units, the portal config) and, with
 #   sudo, `make install-session PREFIX=/usr` (the display manager's session
@@ -84,11 +84,10 @@
 #   default and rebuilds the initramfs, from the next boot (see
 #   setup_splash). It skips all that while the theme and the default are
 #   already tide's, and warns when the kernel command line won't show it;
-# - ends by checking that the tide session will be at the login screen
-#   (its entry is installed, and so is uwsm, without which the login
-#   screen hides it), that Hyprland is there to start it, and that its qs
-#   is a Quickshell new enough for tide's bar and lock, naming what's
-#   missing.
+# - ends by checking that each installed tide session will be at the login
+#   screen (its entry is installed, and so is uwsm, without which the login
+#   screen hides it), and that its qs is a Quickshell new enough for tide's
+#   bar and lock, naming what's missing.
 #   After a run that installed packages, that's an error unless
 #   --ignore-errors is given; otherwise a warning.
 #
@@ -97,7 +96,8 @@
 #
 # Usage:
 #     install/tide-setup [--no-install] [--no-sudo] [--ignore-errors]
-#                      [--no-build-hyprland] [--no-tidewm] [--no-tidesway]
+#                      [--hyprland] [--no-build-hyprland] [--tidewm]
+#                      [--no-tidesway]
 #                      [--dm tide|sddm|gdm|keep | --greeter | --no-greeter]
 #                      [--splash] [--github PREFIX]
 #                      [-v | --verbose] [-h | --help]
@@ -106,9 +106,10 @@
 # --no-sudo skips every privileged step. --ignore-errors keeps going past
 # failures. It installs this checkout as it is; `git pull` it first for
 # the latest.
-# --no-build-hyprland leaves Hyprland to the distro even when it's too old.
-# --no-tidewm leaves tidewm out: nothing of tidewm's is touched.
-# --no-tidesway leaves tidesway out, as --no-tidewm does tidewm.
+# --hyprland also installs Hyprland (building from source on Debian/Ubuntu
+# when apt's is too old). --no-build-hyprland leaves Hyprland to the distro
+# even when it's too old. --tidewm also builds tidewm. --no-tidesway leaves
+# tidesway out: nothing of tidesway's is touched.
 # --dm picks the login screen: tide (greetd running tide's greeter), sddm,
 # gdm, or keep (the default). --greeter is --dm=tide; the rest of this says
 # --greeter for both. --dm=sddm or --dm=gdm installs it if it isn't, and makes
@@ -144,6 +145,7 @@ INSTALL=yes
 SUDO=yes
 IGNORE_ERRORS=no
 VERBOSE=no
+INSTALL_HYPRLAND=no
 BUILD_HYPRLAND=yes
 # Whether to upgrade the packages tide uses that are installed already
 # (--upgrade). Without it, only what's missing is installed: a package
@@ -153,7 +155,7 @@ UPGRADE=no
 # The packages pkg_upgrade couldn't upgrade: one of min_versions' there
 # may still be too old, so a source build's links stay in front of it.
 UPGRADE_FAILED_PKGS=
-BUILD_TIDEWM=yes
+BUILD_TIDEWM=no
 BUILD_TIDESWAY=yes
 # Where GitHub's repos come from: empty for github.com itself (see
 # git_github).
@@ -244,11 +246,11 @@ QUICKSHELL_BUILD_DEPS="build-essential cmake ninja-build pkg-config git
     qt6-svg-plugins qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtquick-effects"
 
 # tidewm (github.com/mikelward/tidewm), tide's fork of dwl, which
-# build_tidewm builds unless --no-tidewm, for tide's tidewm session, an option
-# beside Hyprland's. Not pinned: its latest main, which tidewm's CI gates,
-# so a fix there reaches the next setup. $TIDEWM_BRANCH builds another
-# branch. Its own prefix, like Quickshell's, with tidewm linked onto PATH,
-# where the session entry's TryExec finds it.
+# build_tidewm builds when given --tidewm, for tide's tidewm session.
+# Not pinned: its latest main, which tidewm's CI gates, so a fix there
+# reaches the next setup. $TIDEWM_BRANCH builds another branch. Its own
+# prefix, like Quickshell's, with tidewm linked onto PATH, where the
+# session entry's TryExec finds it.
 TIDEWM_REPO=https://github.com/mikelward/tidewm.git
 TIDEWM_BRANCH="${TIDEWM_BRANCH:-main}"
 TIDEWM_PREFIX="${TIDEWM_PREFIX:-/opt/tidewm}"
@@ -276,12 +278,12 @@ TIDEWM_DNF_DEPS="gcc make pkgconf-pkg-config git wayland-devel wayland-protocols
     libinput-devel libxkbcommon-devel libxcb-devel xcb-util-wm-devel json-c-devel pcre2-devel
     xorg-x11-server-Xwayland xdg-desktop-portal-wlr"
 # tidesway (github.com/mikelward/tidesway), tide's fork of sway, which
-# build_tidesway builds unless --no-tidesway, for tide's tidesway session,
-# another option beside Hyprland's. Not pinned, as tidewm isn't: its latest
-# main, which tidesway's CI gates. $TIDESWAY_BRANCH builds another branch.
-# Its own prefix, as tidewm's, with only its tidesway command linked onto
-# PATH: that runs the sway beside it, so a sway of the distro's stays the
-# one `sway` names.
+# build_tidesway builds by default (unless --no-tidesway), for tide's
+# tidesway session. Not pinned, as tidewm isn't: its latest main, which
+# tidesway's CI gates. $TIDESWAY_BRANCH builds another branch. Its own
+# prefix, as tidewm's, with only its tidesway command linked onto PATH:
+# that runs the sway beside it, so a sway of the distro's stays the one
+# `sway` names.
 TIDESWAY_REPO=https://github.com/mikelward/tidesway.git
 TIDESWAY_BRANCH="${TIDESWAY_BRANCH:-main}"
 TIDESWAY_PREFIX="${TIDESWAY_PREFIX:-/opt/tidesway}"
@@ -413,9 +415,9 @@ say_news() {
     fi
 }
 SESSION_PATH="${SETUP_SESSION_PATH:-$SERVICE_PATH}"
-# What the greeter runs from that PATH: tide-greeter, the Hyprland it
-# starts, the hyprctl that ends that Hyprland, and the qs it shows.
-GREETER_COMMANDS="tide-greeter Hyprland hyprctl qs"
+# What the greeter always runs from that PATH: tide-greeter and the qs it
+# shows. tidesway, tidewm and Hyprland/hyprctl are checked below.
+GREETER_COMMANDS="tide-greeter qs"
 # Where the package manager's /bin, /sbin, /usr/bin and /usr/sbin are, whose
 # commands load only what it installs. Overridable for tests, which still
 # count /'s own as the package manager's, since what a script's #! names
@@ -697,13 +699,15 @@ sudo_or_warn() {
 usage() {
     cat <<'USAGE'
 Usage: tide-setup [--no-install] [--no-sudo] [--ignore-errors]
-                  [--no-build-hyprland] [--upgrade] [--no-tidewm] [--no-tidesway]
+                  [--hyprland] [--no-build-hyprland] [--upgrade] [--tidewm]
+                  [--no-tidesway]
                   [--dm tide|sddm|gdm|keep | --greeter | --no-greeter]
                   [--splash] [--github PREFIX] [-v | --verbose] [-h | --help]
 
 Install the tide session from this checkout, beside the desktop you have.
-The display manager stays as it is, with tide as one more session, unless
---dm or --greeter says otherwise.
+tidesway is built by default; Hyprland and tidewm are opt-in. The display
+manager stays as it is, with tide as one more session, unless --dm or
+--greeter says otherwise.
 
 Options:
   --no-install     Skip the packages and the system-wide session install
@@ -712,15 +716,18 @@ Options:
   --ignore-errors  Keep going past failures instead of aborting on the first
   --upgrade        Also upgrade the packages tide uses that are installed
                    already; without it, only what's missing is installed
+  --hyprland       Also install Hyprland and the tide (Hyprland) session
+                   (opt-in; tidesway is built by default)
   --no-build-hyprland
-                   On Debian and Ubuntu, don't build Hyprland from source when
-                   apt's is older than 0.56.2 (the build takes 10-20 minutes)
-  --no-tidewm      Don't build tidewm, tide's fork of dwl, for the tide
-                   (tidewm) session beside Hyprland's. It's built by default,
-                   from its latest main: on Debian, Ubuntu and Arch, with the
-                   wlroots 0.20 it needs built too where the distro has none
+                   With --hyprland on Debian and Ubuntu, don't build Hyprland
+                   from source when apt's is older than 0.56.2 (the build
+                   takes 10-20 minutes)
+  --tidewm         Also build tidewm, tide's fork of dwl, for the tide
+                   (tidewm) session (opt-in), from its latest main: on
+                   Debian, Ubuntu and Arch, with the wlroots 0.20 it needs
+                   built too where the distro has none
   --no-tidesway    Don't build tidesway, tide's fork of sway, for the tide
-                   (tidesway) session. It's built by default, as tidewm is
+                   (tidesway) session. It's built by default
   --dm DM          The login screen from the next boot: tide (greetd with
                    tide's greeter), sddm, gdm, or keep the one there is (the
                    default). SDDM and GDM are installed if they aren't
@@ -763,7 +770,9 @@ while test $# -gt 0; do
         --no-sudo) SUDO=no ;;
         --ignore-errors) IGNORE_ERRORS=yes ;;
         -v|--verbose) VERBOSE=yes ;;
-        --build-hyprland) BUILD_HYPRLAND=yes ;;
+        --hyprland) INSTALL_HYPRLAND=yes ;;
+        --no-hyprland) INSTALL_HYPRLAND=no ;;
+        --build-hyprland) INSTALL_HYPRLAND=yes; BUILD_HYPRLAND=yes ;;
         --no-build-hyprland) BUILD_HYPRLAND=no ;;
         --tidewm) BUILD_TIDEWM=yes ;;
         --upgrade) UPGRADE=yes ;;
@@ -1518,7 +1527,7 @@ set_install_dir() {
 # Anything else keeps apt's Hyprland, saying why when it's too old.
 decide_hyprland_build() {
     BUILD_NOW=no
-    test "$BUILD_HYPRLAND" = yes && test "$(detect_os)" = debian || return 0
+    test "$INSTALL_HYPRLAND" = yes && test "$BUILD_HYPRLAND" = yes && test "$(detect_os)" = debian || return 0
     if ! known=$(apt_candidates hyprland "g++-$HYPRLAND_GCC" libxkbcommon-dev liblua5.5-dev); then
         warn "couldn't ask apt for its Hyprland version; installing apt's"
         return 0
@@ -1563,18 +1572,21 @@ install_packages() {
     # tide-shell shows the wallpaper with swww, or with swaybg where
     # the distro has no swww (Ubuntu 26.04), so both are asked for.
     # make runs this checkout's install, xdg-terminal-exec is the terminal
-    # tide's Hyprland config and launcher open, and hyprpolkitagent, the
+    # tide's config and launcher open, and hyprpolkitagent, the
     # first polkit agent tide-shell looks for, asks for passwords; none
     # comes with every desktop.
     # swayidle and swaylock stand in for a hypridle or hyprlock that can't
     # run (tide-idle-fallback.service, tide-lock-fallback.service).
-    common="hypridle hyprlock uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
+    common="hypridle hyprlock uwsm xdg-desktop-portal-gtk \
             waybar swww swaybg fuzzel grim slurp wl-clipboard wtype brightnessctl playerctl jq \
             make xdg-terminal-exec hyprpolkitagent swayidle swaylock"
-    # A source build replaces the distro's Hyprland rather than sitting
-    # beside it.
-    if test "$BUILD_NOW" = no; then
-        common="hyprland $common"
+    if test "$INSTALL_HYPRLAND" = yes; then
+        common="xdg-desktop-portal-hyprland $common"
+        # A source build replaces the distro's Hyprland rather than sitting
+        # beside it.
+        if test "$BUILD_NOW" = no; then
+            common="hyprland $common"
+        fi
     fi
     case "$(detect_os)" in
         debian) extra="sway-notification-center libnotify-bin golang python3" ;;
@@ -1591,17 +1603,19 @@ install_packages() {
         arch) extra="swaync libnotify go python" ;;
         *)
             # shellcheck disable=SC2086  # word-split the package list
-            warn "unknown OS; install Hyprland $MIN_HYPRLAND+, Quickshell, swaync, notify-send, Go $MIN_GO+, python3 and these manually:$(printf ' %s' ${common#hyprland })"
+            warn "unknown OS; install tidesway (or Hyprland $MIN_HYPRLAND+), Quickshell, swaync, notify-send, Go $MIN_GO+, python3 and these manually:$(printf ' %s' ${common#hyprland })"
             return 0
             ;;
     esac
     # shellcheck disable=SC2086  # word-split the package list
     install_all $common $extra || :
     missing=$not_installed
-    case " $missing " in
-        *" hyprland "*) ;;
-        *) test "$BUILD_NOW" = yes || DISTRO_HYPRLAND=yes ;;
-    esac
+    if test "$INSTALL_HYPRLAND" = yes && test "$BUILD_NOW" = no; then
+        case " $missing " in
+            *" hyprland "*) ;;
+            *) DISTRO_HYPRLAND=yes ;;
+        esac
+    fi
     # satty is screenshot's Annotate action, offered only where it's
     # installed. It's asked for on its own: not every distro packages it,
     # and dnf and pacman refuse a whole transaction over one unknown name.
@@ -3111,12 +3125,14 @@ check_compositors() {
     # Looked up as the login screen will, on the session's PATH: not this
     # run's, where an older Hyprland of the user's own, or a failed build's
     # half-built one, could stand in front of the one the session runs.
-    if ! session_command start-hyprland && ! session_command Hyprland; then
+    if session_command start-hyprland || session_command Hyprland; then
+        if hyprland_ready; then
+            SESSIONS=tide
+        else
+            warn "the tide (Hyprland) session won't show at the login screen: $_hyprland_why"
+        fi
+    elif test "$INSTALL_HYPRLAND" = yes; then
         warn "Hyprland isn't installed, so the tide (Hyprland) session won't show at the login screen"
-    elif ! hyprland_ready; then
-        warn "the tide (Hyprland) session won't show at the login screen: $_hyprland_why"
-    else
-        SESSIONS=tide
     fi
     if session_command tidewm; then
         # A file that's there may not run: a wlroots upgrade, say, takes
@@ -3145,13 +3161,13 @@ check_compositors() {
         # Only where setup installs the sessions: --no-install and --no-sudo
         # install none, so there it's a warning, as check_session's are.
         if test "$IGNORE_ERRORS" = no && test "$INSTALL" = yes && test "$SUDO" = yes; then
-            error "neither Hyprland $MIN_HYPRLAND or later nor tidewm is installed, so tide has no session to log in to; see the warnings above, and rerun $SETUP_COMMAND to retry"
+            error "none of tidesway, tidewm or Hyprland $MIN_HYPRLAND or later is installed, so tide has no session to log in to; see the warnings above, and rerun $SETUP_COMMAND to retry"
         fi
         # Carried past when errors are ignored, but the run still ends red.
         if test "$INSTALL" = yes && test "$SUDO" = yes; then
-            error_and_go_on "neither Hyprland $MIN_HYPRLAND or later nor tidewm is installed, so tide has no session to log in to"
+            error_and_go_on "none of tidesway, tidewm or Hyprland $MIN_HYPRLAND or later is installed, so tide has no session to log in to"
         else
-            warn "neither Hyprland $MIN_HYPRLAND or later nor tidewm is installed, so tide has no session to log in to"
+            warn "none of tidesway, tidewm or Hyprland $MIN_HYPRLAND or later is installed, so tide has no session to log in to"
         fi
     fi
 }
@@ -6501,12 +6517,16 @@ greeter_program_ready() {
 # user can't start passes, said, since tide-greeter falls back past it. One
 # that isn't root's alone still fails, setting why.
 greeter_optional_program_ready() {
+    greeter_optional_started=no
     if ! trusted "$2" || ! command_prefix_trusted "$trusted_to"; then
         why="the greeter's $1 isn't root's alone: $why"
         return 1
     fi
     program_starts "$trusted_to" "$GREETER_PATH" "$greeter"
     case $? in
+        0)
+            greeter_optional_started=yes
+            ;;
         1)
             detail "greetd's user $greeter can't start $1 ($why), so the greeter runs on Hyprland"
             ;;
@@ -6523,9 +6543,9 @@ greeter_optional_program_ready() {
 # what that names by its full path, the greeter's PATH, each command the
 # greeter starts, found on that PATH by greetd's user itself, with the build
 # it comes from, the tide-greetd beside tide-greeter, tide's greeter files,
-# any tidewm it would run in Hyprland's place with the tide-msg that ends
-# it, and a new enough Hyprland. Otherwise
-# it sets why to what's wrong.
+# any tidesway or tidewm it would run with the tide-msg that ends it, and
+# a new enough Hyprland when installed or needed as fallback. Otherwise it
+# sets why to what's wrong.
 greeter_ready() {
     if test "$(unit_property greetd.service LoadState)" != loaded; then
         why="greetd isn't installed"
@@ -6597,10 +6617,6 @@ greeter_ready() {
             return 1
         fi
         greeter_program_ready "$_cmd" "$_found" || return 1
-        case "$_cmd" in
-            Hyprland) _hyprland_dir=${greeter_program%/*} ;;
-            hyprctl) _hyprctl_dir=${greeter_program%/*} ;;
-        esac
         test "$_cmd" = tide-greeter || continue
         _greeter_bin=${_found%/*}
         # tide-greeter talks to greetd through tide-greetd, which it runs
@@ -6612,9 +6628,9 @@ greeter_ready() {
             return 1
         fi
         greeter_program_ready tide-greetd "$_client" || return 1
-        # tide-greeter runs its Hyprland config and its QML from the share
-        # directory beside the bin directory it's found in, as tide's
-        # make install-session puts them.
+        # tide-greeter runs its QML (and its Hyprland config when falling back
+        # to Hyprland) from the share directory beside the bin directory it's
+        # found in, as tide's make install-session puts them.
         if ! test -d "${_found%/*}/../share/tide"; then
             why="tide's greeter files aren't installed beside $_found"
             return 1
@@ -6624,47 +6640,121 @@ greeter_ready() {
             return 1
         fi
         _share=$trusted_to
-        for _file in greeter/hyprland.lua shell/greeter.qml; do
-            if ! sudo -u "$greeter" test -r "$_share/$_file"; then
-                why="greetd's user $greeter can't read $_share/$_file"
+        # bin/tide-greeter checks both files before selecting a compositor.
+        for _file in "$_share/greeter/hyprland.lua" "$_share/shell/greeter.qml"; do
+            if ! sudo -u "$greeter" test -r "$_file"; then
+                why="greetd's user $greeter can't read $_file"
                 return 1
             fi
         done
     done
-    # tidesway and tidewm, which tide-greeter runs in Hyprland's place
+    # tidesway and tidewm, which tide-greeter runs ahead of Hyprland
     # wherever greetd's user finds either, with the tide-msg beside
     # tide-greeter that ends it: none has to be there, or start, but each
     # that is has to be root's alone.
     _greeter_tide_msg=no
+    _greeter_tide_msg_ready=no
+    _greeter_wl_started=
     for _comp in tidesway tidewm; do
         # shellcheck disable=SC2016  # $1 and $_p are the inner shell's
         if _found=$(sudo -u "$greeter" env PATH="$GREETER_PATH" /bin/sh -c '_p=$(command -v "$1") && test -x "$_p" && printf "%s\n" "$_p"' sh "$_comp"); then
             greeter_optional_program_ready "$_comp" "$_found" || return 1
             _greeter_tide_msg=yes
+            if test "$greeter_optional_started" = yes; then
+                _greeter_wl_started="${_greeter_wl_started:+$_greeter_wl_started }$_comp"
+            fi
         fi
     done
     if test "$_greeter_tide_msg" = yes && sudo -u "$greeter" test -x "$_greeter_bin/tide-msg"; then
         greeter_optional_program_ready tide-msg "$_greeter_bin/tide-msg" || return 1
+        test "$greeter_optional_started" != yes || _greeter_tide_msg_ready=yes
     fi
-    # hyprctl is how the greeter's Hyprland is told to end, so it has to be
-    # that Hyprland's own: one from another install can look for another
-    # socket, or speak another version's protocol, and leave the greeter
-    # running in the way of the session.
-    if test "$_hyprctl_dir" != "$_hyprland_dir"; then
-        why="the greeter's hyprctl, in $_hyprctl_dir, isn't from the same install as its Hyprland, in $_hyprland_dir, so it may not be able to end it"
-        return 1
+    # Hyprland and hyprctl: checked when Hyprland is installed on the
+    # greeter's PATH (since tide-greeter falls back to it if tidesway or
+    # tidewm can't start). Without Hyprland, verify the same prerequisites
+    # bin/tide-greeter requires to select tidesway or tidewm (-v, -h
+    # listing [-k], and a runnable sibling tide-msg).
+    _greeter_has_hyprland=no
+    # shellcheck disable=SC2016  # $1 and $_p are the inner shell's
+    if _found=$(sudo -u "$greeter" env PATH="$GREETER_PATH" /bin/sh -c '_p=$(command -v "$1") && test -x "$_p" && printf "%s\n" "$_p"' sh Hyprland); then
+        _greeter_has_hyprland=yes
+        greeter_program_ready Hyprland "$_found" || return 1
+        _hyprland_dir=${greeter_program%/*}
+        # shellcheck disable=SC2016  # $1 and $_p are the inner shell's
+        if ! _found=$(sudo -u "$greeter" env PATH="$GREETER_PATH" /bin/sh -c '_p=$(command -v "$1") && test -x "$_p" && printf "%s\n" "$_p"' sh hyprctl); then
+            why="greetd's user $greeter can't run hyprctl from $GREETER_PATH"
+            return 1
+        fi
+        greeter_program_ready hyprctl "$_found" || return 1
+        _hyprctl_dir=${greeter_program%/*}
+    else
+        if test -z "$_greeter_wl_started"; then
+            why="greetd's user $greeter can't run Hyprland from $GREETER_PATH"
+            return 1
+        fi
+        if test "$_greeter_tide_msg_ready" != yes; then
+            why="greetd's user $greeter can't run $_greeter_bin/tide-msg, which ends the greeter's compositor"
+            return 1
+        fi
+        _greeter_wl_ready=no
+        _greeter_wl_why=
+        for _comp in $_greeter_wl_started; do
+            if test "$_comp" = tidesway; then
+                if ! _version=$(greeter_query 'tidesway -v' 2>&1); then
+                    _greeter_wl_why="greetd's user $greeter couldn't ask its tidesway for its version"
+                    continue
+                fi
+                _help=$(greeter_query 'tidesway -h' 2>&1) || :
+                case "$_help" in
+                    *"usage: tidesway"*"[-k]"* | *"Usage:"*"[-k]"*) _greeter_wl_ready=yes; break ;;
+                    *) _greeter_wl_why="the greeter's tidesway is older than -k, which keeps its own keys off the login screen" ;;
+                esac
+            else
+                _tw_ok=no
+                if _version=$(greeter_query 'tidewm -v' 2>&1); then
+                    _tw_ok=yes
+                else
+                    case "$(printf '%s\n' "$_version" | sed -n '1p')" in
+                        "dwl "?* | "tidewm "?*) _tw_ok=yes ;;
+                    esac
+                fi
+                if test "$_tw_ok" != yes; then
+                    _greeter_wl_why="greetd's user $greeter couldn't ask its tidewm for its version"
+                    continue
+                fi
+                _help=$(greeter_query 'tidewm -h' 2>&1) || :
+                case "$_help" in
+                    *"Usage:"*"[-k]"*) _greeter_wl_ready=yes; break ;;
+                    *) _greeter_wl_why="the greeter's tidewm is older than -k, which keeps its own keys off the login screen" ;;
+                esac
+            fi
+        done
+        if test "$_greeter_wl_ready" != yes; then
+            why="${_greeter_wl_why:-greetd's user $greeter can't run Hyprland from $GREETER_PATH}"
+            return 1
+        fi
     fi
-    # The Hyprland the greeter runs, which needn't be the one on this user's
-    # PATH.
-    if ! _version=$(greeter_query 'Hyprland --version'); then
-        why="greetd's user $greeter couldn't ask its Hyprland for its version"
-        return 1
-    fi
-    # The number has to end the word: a prerelease, 0.57.0-rc1, isn't 0.57.0.
-    _version=$(printf '%s\n' "$_version" | sed -n 's/^Hyprland \([0-9][0-9.]*\)\([ ,].*\)\{0,1\}$/\1/p' | head -n1)
-    if test -z "$_version" || ! version_at_least "$_version" "$MIN_HYPRLAND"; then
-        why="the greeter's Hyprland is ${_version:-of no version setup can read}, and it needs $MIN_HYPRLAND or later"
-        return 1
+    if test "$_greeter_has_hyprland" = yes; then
+        # hyprctl is how the greeter's Hyprland is told to end, so it has to be
+        # that Hyprland's own: one from another install can look for another
+        # socket, or speak another version's protocol, and leave the greeter
+        # running in the way of the session.
+        if test "$_hyprctl_dir" != "$_hyprland_dir"; then
+            why="the greeter's hyprctl, in $_hyprctl_dir, isn't from the same install as its Hyprland, in $_hyprland_dir, so it may not be able to end it"
+            return 1
+        fi
+        # The Hyprland the greeter runs, which needn't be the one on this user's
+        # PATH.
+        if ! _version=$(greeter_query 'Hyprland --version'); then
+            why="greetd's user $greeter couldn't ask its Hyprland for its version"
+            return 1
+        fi
+        # The number has to end the word: a prerelease, 0.57.0-rc1, isn't 0.57.0.
+        _version=$(printf '%s\n' "$_version" | sed -n 's/^Hyprland \([0-9][0-9.]*\)\([ ,].*\)\{0,1\}$/\1/p' | head -n1)
+        if test -z "$_version" || ! version_at_least "$_version" "$MIN_HYPRLAND"; then
+            why="the greeter's Hyprland is ${_version:-of no version setup can read}, and it needs $MIN_HYPRLAND or later"
+            return 1
+        fi
     fi
     # And its Quickshell, which loads the greeter's QML as tide's shell is
     # loaded. 0.2 prints its version as "quickshell 0.2.1, revision ...", 0.3
@@ -7352,19 +7442,28 @@ say_tidewm_updated() {
     session_command tide-msg || return 0
     _tu_status=0
     _tu_out=$(PATH=$SESSION_PATH tide-msg --outdated 2>&1) || _tu_status=$?
+    _tu_name=tidewm
+    case "$_tu_out" in
+        tidesway*) _tu_name=tidesway ;;
+        *)
+            case ":${XDG_CURRENT_DESKTOP:-}:" in
+                *:tidesway:*) _tu_name=tidesway ;;
+            esac
+            ;;
+    esac
     case "$_tu_status" in
-        0) info "tidewm was updated: the new one runs after you log out and back in." ;;
+        0) info "$_tu_name was updated: the new one runs after you log out and back in." ;;
         1) ;;
         # Another compositor's SWAYSOCK, as sway's, or a tide-msg from
         # before --outdated that couldn't be replaced.
-        *) detail "couldn't tell whether the tidewm running is the one installed: $(printf '%s\n' "$_tu_out" | head -n 1)" ;;
+        *) detail "couldn't tell whether the $_tu_name running is the one installed: $(printf '%s\n' "$_tu_out" | head -n 1)" ;;
     esac
 }
 
 # remove_session_entry takes the tide (Hyprland) session off the login
 # screen, as a session that can't run, setting _removed to how that went
-# for check_session's message. tide (tidewm) has an entry of its own and
-# stays.
+# for check_session's message. tide (tidesway) and tide (tidewm) have
+# entries of their own and stay.
 remove_session_entry() {
     _removed=
     test -f "$SESSION_ENTRY" || return 0
@@ -7379,8 +7478,8 @@ remove_session_entry() {
 # screen, start once picked, and run tide's own bar and lock. GDM, SDDM and tide's greeter list it only
 # where its entry is and the entry's TryExec command (uwsm) is installed,
 # and its compositor wrapper runs start-hyprland, or Hyprland without it.
-# tide (tidewm)'s entry is checked too, wherever its tidewm runs, beside
-# Hyprland's session or without it.
+# tide (tidesway)'s and tide (tidewm)'s entries are checked too, wherever
+# their compositors run.
 # The steps that install these warn on their own, early in a long run, where
 # a missing uwsm went unseen; a run that tried to install them stops here,
 # unless errors are being ignored. Returns 1 when the session isn't ready.
@@ -7390,9 +7489,9 @@ check_session() {
     # Each session check_compositors found a compositor for is checked:
     # without a Hyprland to run it, tide (Hyprland)'s entry isn't installed,
     # as check_compositors said, nor tide (tidewm)'s without a tidewm that
-    # runs. With neither, tidewm's is the one checked, as it's the one
-    # setup builds. The bar and lock's Quickshell, below, both sessions
-    # need.
+    # runs. With none, tidesway's is the one checked, as it's the one
+    # setup builds by default. The bar and lock's Quickshell, below, every
+    # session needs.
     _hyprland_session=no
     _tidewm_session=no
     case " ${SESSIONS-tide} " in
@@ -7401,13 +7500,11 @@ check_session() {
     case " ${SESSIONS-tide} " in
         *" tide-tidewm "*) _tidewm_session=yes ;;
     esac
-    # tide (tidesway)'s, where a tidesway is installed, is a session to log
-    # in to as well, so with it alone tidewm's isn't asked for.
     _tidesway_session=no
     case " ${SESSIONS-tide} " in
         *" tide-tidesway "*) _tidesway_session=yes ;;
     esac
-    test "$_hyprland_session" = yes || test "$_tidesway_session" = yes || _tidewm_session=yes
+    test "$_hyprland_session" = yes || test "$_tidewm_session" = yes || _tidesway_session=yes
     # Whether a missing uwsm is already among the problems.
     _uwsm_said=no
     if test "$_hyprland_session" = yes; then
@@ -7492,7 +7589,13 @@ check_session() {
     # A session that can't run is a failed install even when errors are
     # ignored: the run goes on, but ends red, with exit status 1.
     if test "$_session_cant_run" = yes; then
-        error_and_go_on "the tide session can't run, so it isn't on the login screen; tide (tidewm) still is"
+        if test "$_tidesway_session" = yes; then
+            error_and_go_on "the tide session can't run, so it isn't on the login screen; tide (tidesway) still is"
+        elif test "$_tidewm_session" = yes; then
+            error_and_go_on "the tide session can't run, so it isn't on the login screen; tide (tidewm) still is"
+        else
+            error_and_go_on "the tide session can't run, so it isn't on the login screen"
+        fi
     fi
     return 1
 }
@@ -7773,6 +7876,7 @@ ExecStartPre=-$_gh_plymouth deactivate"; then
 # says why when this release's apt can't build it, and makes nothing where
 # apt's Hyprland is new enough.
 if test "${TIDE_SETUP_ONLY:-}" = hyprland; then
+    INSTALL_HYPRLAND=yes
     decide_hyprland_build
     if test "$BUILD_NOW" = no; then
         if test -n "${apt_hyprland:-}" && version_at_least "$apt_hyprland" "$MIN_HYPRLAND"; then

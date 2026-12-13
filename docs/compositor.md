@@ -74,7 +74,7 @@ maintainer deferred.
 | §6.7: Super+Z minimizes the focused window, which leaves the layout; the tray, the bar and the switcher show it, and a click or Enter, or anything else that focuses it, brings it back | A special workspace per workspace, `special:minimized:NAME`, which nothing shows; a silent move there, and a move back with `follow` (`Dispatch.minimizeWindow`) | Built: tidewm's own `minimize`, which hides the window on its workspace until anything focuses it (tidewm #51), the container's `minimized`, and the `minimize` window event; the shell reads a minimized window as on the minimize workspace (`lib/tidewm.mjs`'s `shellWindows`) | Super+Z hides a window and focuses the one before; its icon shows in the tray, and a click brings it back focused |
 | §6.6: every binding works, including `locked` ones on the lock, release binds and submaps; `Super`+drag moves and resizes a floating window; dragging the master/stack edge, and a lone window's sides, with no key held | Binds in `conf`'s `hyprland.lua` | Built: the config file with `reload` (tidewm #12), submaps (#13), `--release` and `--locked` (#14) and `GET_BINDINGS` (#56). `floating_modifier` and button bindings, `focus` and `move` by direction, `resize`, `movestack`, and `workspace next` and `prev` (tidewm #65), which conf binds. Dragging the master/stack edge, with `resize_grab` and `single_width`, and `Super`+right-drag on a tile moving it (tidewm #68); tidewm sees a press on the bar's popovers itself, so the shell tells it nothing. The bar's nth workspace, `Super+Home`, `Super+Tab` and `Super+End` are the shell's, which keeps the bar's order and the workspaces used: conf binds them to `qs -c tide ipc call workspaces …` (`shell/WorkspaceKeys.qml`) | Every binding in §6.6 does its action, and keys work on the lock; a plain drag on the master/stack edge, and `Super`+right-drag on a tiled window, move the master split |
 | §16: each output gets its configured mode, scale, position and single-window width, at login and when plugged in; the *advanced* Displays action edits it | `hl.monitor`, `monitor.added`; nwg-displays writes Hyprland's monitor config | Built: `output` lines with mode, scale, position and power, named by connector or description, `position auto` and the like, applied at plug-in and on reload (tidewm #16, #54, #61); the Displays page writes `tide-outputs.conf` (`lib/outputs.mjs`'s `outputsConf`) and lists `GET_OUTPUTS`. The *advanced* action runs nwg-displays as on sway (tidewm #71): it saves `~/.config/sway/outputs`, which the session's config includes last (`tidewm/session.conf`) (`lib/settings.mjs`'s `advancedFor`) | An output plugged in gets its settings; an advanced edit applies and survives a reload |
-| §17: apps are sharp at fractional scale, X11 ones included | Hyprland's fractional-scale-v1 and viewporter; `xwayland:force_zero_scaling` | Part: `xwayland_scaling disable` puts X11 windows in their outputs' own pixels (tidewm #45, #46), and conf's tidewm config sets it. Left: an X11 app's own cursor is still scaled (tidewm's *Known bugs*) | At 1.25, a native Wayland app and an X11 app are both sharp and the right size |
+| §17: apps are sharp at fractional scale, X11 ones included | Hyprland's fractional-scale-v1 and viewporter; `xwayland:force_zero_scaling` | Built on tidesway: `xwayland_scaling disable` puts X11 windows and cursors in their outputs' own pixels (tidesway #60), and conf's tidewm config sets it. On tidewm, X11 windows are unscaled (tidewm #45, #46) while an X11 app's own cursor is still scaled | At 1.25, a native Wayland app and an X11 app are both sharp and the right size |
 
 ## Bar (§7)
 
@@ -137,7 +137,7 @@ rest need only tide, conf or scripts.
 | Row | tidewm | tidesway | tide, conf, scripts | Left |
 |---|---|---|---|---|
 | §11 greeter | done | done | tide: done | — |
-| §17 fractional scale | part | part | conf: done | X11 cursors at a fractional scale |
+| §17 fractional scale | part | done | conf: done | X11 cursors at a fractional scale (tidewm only; fixed on tidesway #60) |
 | §10 lock restore | done | done | tide: done | M5's crash walk |
 | §12 share | done | done | scripts: done | A share in Chrome; the restore flag waits on xdpw |
 | §12 hide from capture | no | done | tide: done (tidesway) | Deferred in tidewm (tidesway #59 implements `no_screen_share`) |
@@ -156,13 +156,12 @@ tidesway keeps on purpose (its TODO.md, *Decisions needing review*):
   blamed on that later line.
 
 Neither is a row here. tide's session runs it as `tide-session tidesway`
-(TODO.md, *A tidesway session*); like tidewm, nothing has run on it in a
-real login.
+(TODO.md, *A tidesway session*).
 
 **Getting tidewm onto a machine** (scripts' `setup-tide`):
 
-- `setup` builds tidewm's latest `main` (unless `--no-tidewm`), which tidewm's CI gates,
-  and tidesway's the same way (unless `--no-tidesway`).
+- `setup` builds tidesway's latest `main` by default (unless `--no-tidesway`),
+  with tidewm (`--tidewm`) and Hyprland (`--hyprland`) opt-in.
   It asks GitHub which commit `main` is at and builds that one, so a rerun
   rebuilds only once `main` has moved. Offline, it keeps the build it has.
 - It uses the distro's wlroots 0.20 on Debian testing and Arch. Where

@@ -68,7 +68,8 @@ check "tidesway is linked onto PATH, through current" \
     test "$(readlink "$T/usr-local-bin/tidesway")" = "$T/opt/tidesway/current/bin/tidesway"
 check "its sway isn't: tidesway runs the one beside it" test ! -e "$T/usr-local-bin/sway"
 check "its build's output isn't shown" lacks "$output" "Installing /"
-check "its session is installed beside the others" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidewm tide-tidesway"
+check "its session is installed beside any existing Hyprland" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidesway"
+check "by default, tidewm isn't built" test ! -e "$T/usr-local-bin/tidewm"
 check "and nothing's said of it" lacks "$output" "tide (tidesway) session won't"
 # A second run with main where it was doesn't rebuild.
 : > "$CALLS"
@@ -84,7 +85,6 @@ run FAKE_TIDESWAY_MAIN=$moved
 check "a moved main builds" has "$calls" "meson setup $src/build $src --prefix=$T/opt/tidesway/main-${moved:0:12}-"
 check "a moved main's build is current" test "$(readlink -f "$T/opt/tidesway/current")" = "$(build "${moved:0:12}")"
 check "the old main's build is removed" test ! -e "$first"
-check "tidewm's build stays" test -f "$(printf '%s\n' "$T"/opt/tidewm/main-*/setup-tide-build)"
 teardown
 
 # With --no-tidesway, nothing of tidesway's is touched, and its session
@@ -98,14 +98,14 @@ check "with --no-tidesway, tidesway isn't cloned" lacks "$calls" "tidesway.git"
 check "with --no-tidesway, it isn't built" lacks "$calls" "tidesway-build"
 check "with --no-tidesway, its build dependencies aren't installed" lacks "$calls" "libpango1.0-dev"
 check "with --no-tidesway, nothing is linked" test ! -e "$T/usr-local-bin/tidesway"
-check "with --no-tidesway, its session isn't installed" has "$calls" "SESSIONS=tide tide-tidewm
+check "with --no-tidesway, its session isn't installed" has "$calls" "SESSIONS=tide
 "
 check "and an earlier run's entry comes off the login screen" test ! -e "$T/share/wayland-sessions/tide-tidesway.desktop"
 check "with nothing said of a tidesway that's missing" lacks "$output" "tidesway isn't installed"
 teardown
-# Nor, with --no-tidewm too, is anything of wlroots'.
-ts_setup; ARGS=(--no-tidewm --no-tidesway); run
-check "with neither, nothing of wlroots' is installed" lacks "$calls" "libwlroots"
+# Nor, with --no-tidesway alone (tidewm is opt-in), is anything of wlroots'.
+ts_setup; ARGS=(--no-tidesway); run
+check "with --no-tidesway, nothing of wlroots' is installed" lacks "$calls" "libwlroots"
 teardown
 
 # A tidesway of your own, which setup didn't link, is left alone, and its
@@ -113,10 +113,10 @@ teardown
 ts_setup; ARGS=(); someone_elses; run
 check "someone else's tidesway isn't replaced" test ! -L "$T/usr-local-bin/tidesway"
 check "and setup says so" has "$output" "NOT LINKING tidesway: $T/usr-local-bin/tidesway is already there"
-check "with a tidesway installed, its session is too" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidewm tide-tidesway"
+check "with a tidesway installed, its session is too" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidesway"
 teardown
 ts_setup; ARGS=(--no-tidesway); someone_elses; run
-check "with --no-tidesway, a tidesway of your own still has its session" has "$calls" "SESSIONS=tide tide-tidewm tide-tidesway"
+check "with --no-tidesway, a tidesway of your own still has its session" has "$calls" "SESSIONS=tide tide-tidesway"
 teardown
 
 # Another branch, by $TIDESWAY_BRANCH, a slash in its name kept out of the path.
@@ -156,8 +156,9 @@ check "offline with no build, it says so" has "$output" "there's no build of tid
 check "offline with no build, nothing is linked" test ! -e "$T/usr-local-bin/tidesway"
 teardown
 
-# A failed build leaves nothing linked and no marker.
-ts_setup; ARGS=(); run FAKE_MESON_FAILS=tidesway
+# A failed build leaves nothing linked and no marker; an opt-in --tidewm
+# build still runs.
+ts_setup; ARGS=(--tidewm); run FAKE_MESON_FAILS=tidesway
 check "a failed meson doesn't fail setup" test "$status" -eq 0
 check "a failed meson is reported" has "$output" "building tidesway failed"
 check "a failed meson leaves nothing linked" test ! -e "$T/usr-local-bin/tidesway"
@@ -167,7 +168,7 @@ teardown
 
 # Where the distro has no wlroots 0.20, it's built from its pin into
 # tidesway's build, apart from tidewm's, and tidesway against it.
-ts_setup; ARGS=(--no-tidewm); run FAKE_MISSING=libwlroots-0.20-dev
+ts_setup; ARGS=(); run FAKE_MISSING=libwlroots-0.20-dev
 check "without wlroots 0.20, setup succeeds" test "$status" -eq 0
 check "the build doesn't ask apt for wlroots" lacks "$calls" "libwlroots-0.20-dev"
 check "it installs wlroots' build dependencies with tidesway's" has "$calls" "libsystemd-dev xwayland xdg-desktop-portal-wlr meson ninja-build bison"
@@ -181,7 +182,7 @@ check "the run path is to the build's own lib" has "$ts_meson" "LDFLAGS=-Wl,-rpa
 check "the build records wlroots' pins" has "$(cat "$(build)/setup-tide-build")" "wlroots"
 check "tidesway is linked" test "$(readlink "$T/usr-local-bin/tidesway")" = "$T/opt/tidesway/current/bin/tidesway"
 teardown
-ts_setup; ARGS=(--no-tidewm); run FAKE_MISSING=libwlroots-0.20-dev FAKE_MESON_FAILS=wlroots
+ts_setup; ARGS=(); run FAKE_MISSING=libwlroots-0.20-dev FAKE_MESON_FAILS=wlroots
 check "a failed wlroots build is reported for tidesway" has "$output" "building wlroots failed, so tidesway isn't built"
 check "and tidesway isn't built" lacks "$calls" "meson setup $src"
 teardown
@@ -206,19 +207,20 @@ run FAKE_TIDESWAY_BROKEN=yes
 check "a tidesway that can't run is only a warning" test "$status" -eq 0
 check "it's named, with the last line of why" has "$output" \
     "the tide (tidesway) session won't show at the login screen: its tidesway ($T/usr-local-bin/tidesway) can't run: 'tidesway -v' exited 127, saying 'sway: error while loading shared libraries: libwlroots-0.20.so: cannot open shared object file: No such file or directory'"
-check "its session isn't installed" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidewm
+check "its session isn't installed" has "$calls" "install-session PREFIX=/usr SESSIONS=tide
 "
 check "its entry comes off the login screen" test ! -e "$T/share/wayland-sessions/tide-tidesway.desktop"
 teardown
 
-# With tidesway alone, no Hyprland and no tidewm, its session is the one to
-# log in to, and the one the last check asks for.
-ts_setup; ARGS=(--no-tidewm); rm "$T/usr-bin/Hyprland"; run
+# With tidesway alone (the default when Hyprland isn't installed), its session
+# is the one to log in to, with no warning about Hyprland or tidewm.
+ts_setup; ARGS=(); rm "$T/usr-bin/Hyprland"; run
 check "with tidesway alone, setup ends well" test "$status" -eq 0
 check "with tidesway alone, its session is installed" has "$calls" "install-session PREFIX=/usr SESSIONS=tide-tidesway"
+check "with tidesway alone, Hyprland isn't warned about" lacks "$output" "Hyprland isn't installed"
 check "and tidewm's entry isn't asked for" lacks "$output" "tide (tidewm) session won't show"
 teardown
-ts_setup; ARGS=(--no-tidewm); rm "$T/usr-bin/Hyprland"; run FAKE_NO_TIDESWAY_ENTRY=yes
+ts_setup; ARGS=(); rm "$T/usr-bin/Hyprland"; run FAKE_NO_TIDESWAY_ENTRY=yes
 check "with tidesway alone, a missing entry ends the run" test "$status" -ne 0
 check "and is named, with the command that installs it" has "$output" \
     "the tide (tidesway) session won't show at the login screen: there's no $T/share/wayland-sessions/tide-tidesway.desktop; run 'sudo make -C"
