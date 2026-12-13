@@ -8,26 +8,39 @@
 
 set -e
 
-# apt's Hyprland is new enough: no build.
-setup; ARGS=(); run
-check "a new enough apt Hyprland is installed" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle"
+# By default, Hyprland is opt-in: neither installed nor built.
+setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+check "by default, setup succeeds without Hyprland" test "$status" -eq 0
+check "by default, Hyprland isn't installed" lacks "$calls" " hyprland "
+check "by default, Hyprland's portal isn't installed" lacks "$calls" "xdg-desktop-portal-hyprland"
+check "by default, Hyprland isn't built" lacks "$calls" "cmake"
+teardown
+
+# --build-hyprland enables --hyprland too.
+setup; ARGS=(--build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+check "--build-hyprland builds Hyprland from source" has "$calls" "cmake -S $T/src/hyprland-build/Hyprland"
+teardown
+
+# With --hyprland, a new enough apt Hyprland is installed, not built.
+setup; ARGS=(--hyprland); run
+check "a new enough apt Hyprland is installed" has "$calls" "apt-get install -y --no-upgrade hyprland xdg-desktop-portal-hyprland hypridle"
 check "a new enough apt Hyprland isn't built" lacks "$calls" "cmake"
 teardown
 
 # Debian testing's 0.56.2 is the oldest tide supports: installed, not built.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.56.2+ds-1
-check "apt's 0.56.2 is installed" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle"
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.56.2+ds-1
+check "apt's 0.56.2 is installed" has "$calls" "apt-get install -y --no-upgrade hyprland xdg-desktop-portal-hyprland hypridle"
 check "apt's 0.56.2 isn't built" lacks "$calls" "cmake"
 teardown
 
 # 0.56.1 is older: build it.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.56.1+ds-1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.56.1+ds-1
 check "apt's 0.56.1 builds from source" has "$calls" "--branch v0.57.1"
 check "apt's 0.56.1 isn't installed" lacks "$calls" "apt-get install -y --no-upgrade hyprland"
 teardown
 
 # apt's Hyprland is too old (Ubuntu 26.04's 0.53): build it.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "an old apt Hyprland builds from source" test "$status" -eq 0
 check "the build doesn't install apt's Hyprland" lacks "$calls" "apt-get install -y --no-upgrade hyprland"
 check "the build installs its dependencies, with GCC 16" has "$calls" "apt-get install -y --no-upgrade build-essential gcc-16 g++-16 cmake meson"
@@ -89,19 +102,19 @@ check "the pins record Hyprland's commit" grep -q "Hyprland https://github.com/h
 check "the build checks Hyprland's commit" has "$calls" "git -C $T/src/hyprland-build/Hyprland rev-parse HEAD"
 teardown
 # A pin that names the wrong build system builds the way its checkout does.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHECKOUT_CMAKE=wayland-protocols
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHECKOUT_CMAKE=wayland-protocols
 check "a checkout with a CMakeLists.txt builds with CMake, whatever its pin says" has "$calls" "cmake -S $T/src/hyprland-build/wayland-protocols "
 check "and not with meson" lacks "$calls" "meson setup $T/src/hyprland-build/wayland-protocols/build"
 teardown
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 # A second run with the same pins doesn't rebuild.
 : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "the same pins don't rebuild" lacks "$calls" "cmake"
 check "the same pins say so only with --verbose" lacks "$output" "already built from these pins"
-ARGS=(--verbose); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --verbose); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "--verbose says the same pins are built" has "$output" "already built from these pins"
-ARGS=()
+ARGS=(--hyprland)
 # A new commit for the same tag is a new build, checked and built afresh.
 repin hyprgraphics 2222222222222222222222222222222222222222
 TIDE_DEPS_LOCK="$T/deps.lock" "$SCRIPT_DIR/pins" hyprland | awk '{ print $1, $4, $5 }' > "$T/pins"
@@ -113,7 +126,7 @@ teardown
 
 # A new compiler checksums differently, so what an older one built, such as
 # a GCC 15 build that stopped partway, isn't resumed or reused.
-setup; ARGS=()
+setup; ARGS=(--hyprland)
 # The checksum before the compiler was part of it: the pins alone.
 HYPRLAND_PINS="
 $("$SCRIPT_DIR/pins" hyprland)
@@ -127,14 +140,14 @@ check "a build from another compiler is cleaned up" test ! -e "$T/opt/hyprland/v
 teardown
 
 # The links are made again on a rerun, in case something removed them.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 rm "$T/usr-local-bin/Hyprland"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a rerun restores a removed link" test "$(readlink "$T/usr-local-bin/Hyprland")" = "$T/opt/hyprland/current/bin/Hyprland"
 teardown
 
 # Links that can't be made are loud, but don't stop setup.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
 check "a failed link doesn't fail setup" test "$status" -eq 0
 check "a failed link is loud" has "$output" "COULDN'T LINK Hyprland INTO $T/usr-local-bin"
 check "a failed link still marks the build complete" test -f "$(inst)/quickspace-pins"
@@ -158,7 +171,7 @@ old_build() {
 setup; old_build
 mkdir -p "$T/opt/hyprland/v0.55.0-2/lib"
 : > "$T/opt/hyprland/v0.55.0-2/.built-wayland-protocols"
-ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
+ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
 check "an upgrade switches current" test "$(readlink -f "$T/opt/hyprland/current")" = "$(inst)"
 check "an upgrade switches Hyprland and hyprctl together" \
     test "$(readlink -f "$T/usr-local-bin/Hyprland")" = "$(inst)/bin/Hyprland" -a \
@@ -170,7 +183,7 @@ teardown
 
 # A build from before start-hyprland was linked gets that link on the next
 # run, with nothing rebuilt.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 rm "$T/usr-local-bin/start-hyprland"
 : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
@@ -181,7 +194,7 @@ teardown
 
 # The greeter runs the build as greetd's own user, which can't read a home
 # directory, so it goes in /opt, and is root's once it's built.
-setup; ARGS=()
+setup; ARGS=(--hyprland)
 check "Hyprland builds into /opt by default" \
     grep -qxF 'HYPRLAND_PREFIX="${HYPRLAND_PREFIX:-/opt/hyprland}"' "$SCRIPT"
 check "Quickshell builds into /opt by default" \
@@ -201,7 +214,7 @@ check "current, in root's prefix, is switched with sudo" has "$calls" "sudo mv -
 teardown
 
 # Handing a build to root takes others' write access too, which chown keeps.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
 chmod 777 "$(inst)/bin/Hyprland"; chmod 775 "$(inst)/bin"
 : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
@@ -213,7 +226,7 @@ teardown
 
 # A build made under a restrictive umask is everyone's to read and run once
 # it's root's, or neither this user nor the greeter could.
-setup; ARGS=(); (umask 077 && run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1)
+setup; ARGS=(--hyprland); (umask 077 && run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1)
 check "a umask 077 build's directories start as the owner's alone" test "$(stat -c %a "$(inst)/bin")" = 700
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "the seal opens its directories to all" test "$(stat -c %a "$(inst)/bin")" = 755
@@ -222,7 +235,7 @@ teardown
 
 # A command that can't be run once sealed isn't linked. Without tidewm,
 # whose build would run the sabotaged chmod first.
-setup; ARGS=(--no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
+setup; ARGS=(--hyprland --no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
 printf '#!/bin/sh\nprintf "%%s\\n" "chmod $*" >> "%s"\n/bin/chmod "$@" && /bin/chmod a-x "%s/bin/hyprctl"\n' "$CALLS" "$(inst)" > "$T/bin/chmod"
 chmod +x "$T/bin/chmod"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
@@ -231,13 +244,13 @@ check "and is named" has "$output" "$(inst)/bin/hyprctl can't be run once it's r
 teardown
 
 # A prefix others can write, where current is, is sealed too.
-setup; ARGS=(); mkdir -p "$T/opt/hyprland"; chmod 777 "$T/opt/hyprland"; run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); mkdir -p "$T/opt/hyprland"; chmod 777 "$T/opt/hyprland"; run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a prefix others could write is sealed" test "$(stat -c %a "$T/opt/hyprland")" = 755
 check "with a sudo chmod" has "$calls" "sudo chmod a+rX,go-w $T/opt/hyprland"
 teardown
 
 # A build others could still write isn't linked.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
 chmod 777 "$(inst)/bin/Hyprland"
 printf '#!/bin/sh\nprintf "%%s\\n" "chmod $*" >> "%s"\n' "$CALLS" > "$T/bin/chmod"; chmod +x "$T/bin/chmod"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
@@ -247,7 +260,7 @@ teardown
 
 # A build that couldn't be handed to root isn't linked, and the next run
 # hands it over and links it without building it again.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CHOWN_FAILS=1
 check "an unsealed build says why it isn't linked" has "$output" "couldn't hand $(inst) to root, so it isn't linked onto PATH"
 check "an unsealed build isn't current" test ! -e "$T/opt/hyprland/current"
 check "an unsealed build isn't linked" test ! -e "$T/usr-local-bin/Hyprland"
@@ -272,38 +285,38 @@ legacy_hyprland() {
         ln -s "$legacy/current/bin/$cmd" "$T/usr-local-bin/$cmd"
     done
 }
-setup; ARGS=(); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a link into the old prefix is replaced" test "$(readlink "$T/usr-local-bin/Hyprland")" = "$T/opt/hyprland/current/bin/Hyprland"
 check "and isn't taken for someone else's" lacks "$output" "NOT LINKING"
 check "the old prefix's builds are removed" test ! -e "$legacy/v0.57.1-1" -a ! -e "$legacy/v0.56.1-2"
 check "and with them the empty prefix" test ! -e "$legacy"
 teardown
 
-setup; ARGS=(); legacy_hyprland; mkdir "$legacy/mine"; run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); legacy_hyprland; mkdir "$legacy/mine"; run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "what setup didn't make in the old prefix stays" test -d "$legacy/mine"
 check "and so does the prefix" test -d "$legacy"
 check "but not the old current" test ! -L "$legacy/current"
 teardown
 
 # A link that couldn't be replaced keeps the old build it points to.
-setup; ARGS=(); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
+setup; ARGS=(--hyprland); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
 check "an old link that couldn't be replaced keeps its build" test -e "$T/usr-local-bin/Hyprland"
 teardown
 
 # A failed build leaves the old one in use.
-setup; ARGS=(); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=Hyprland
+setup; ARGS=(--hyprland); legacy_hyprland; run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=Hyprland
 check "a failed build keeps the old prefix's build" test -d "$legacy/v0.57.1-1"
 check "and its links" test "$(readlink "$T/usr-local-bin/Hyprland")" = "$legacy/current/bin/Hyprland"
 teardown
 
 # apt's Hyprland takes over from the old prefix's links too.
-setup; ARGS=(); legacy_hyprland; run
+setup; ARGS=(--hyprland); legacy_hyprland; run
 check "apt's Hyprland removes links into the old prefix" test ! -L "$T/usr-local-bin/Hyprland"
 teardown
 
 # Its output goes to a log, as Quickshell's does; a failure names the step,
 # shows the log's last lines, and is repeated at the end.
-setup; ARGS=(--ignore-errors); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+setup; ARGS=(--hyprland --ignore-errors); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 check "quiet build: Hyprland's build output isn't shown as it runs" \
     test "$(printf '%s\n' "$output" | grep -c '^CMake Warning')" -eq 0
 check "quiet build: it's in Hyprland's log" has "$(cat "$T/home/.local/state/setup-tide/hyprland-build.log")" "+ cmake -S $T/src/hyprland-build/hyprlang"
@@ -314,7 +327,7 @@ check "quiet build: and is repeated at the end" \
 teardown
 
 # A rerun after a failure resumes from the step that failed.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a resumed build skips what it finished" lacks "$calls" "cmake -S $T/src/hyprland-build/hyprutils "
@@ -326,7 +339,7 @@ check "a resumed build isn't removed" lacks "$calls" "sudo rm -rf $(inst)"
 teardown
 # Another account's partial build in the shared prefix can't be written,
 # and what it built would be sealed as root's, so it's started afresh.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 real_id=$(command -v id)
 cat > "$T/bin/id" <<MOCK
 #!/bin/sh
@@ -343,7 +356,7 @@ teardown
 # A finished build whose marker was removed, as link_hyprland says to, is
 # rebuilt: resumed, it would rebuild nothing, and sealed it's root's, so its
 # marker couldn't be written again.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 rm "$(inst)/quickspace-pins"; : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a build that lost its marker is removed" has "$calls" "sudo rm -rf $(inst)"
@@ -356,7 +369,7 @@ teardown
 # New pins build beside the working Hyprland, which a failure leaves alone
 # and a success replaces.
 setup; old_build
-ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 check "a failed rebuild keeps the working build" test -x "$old/bin/Hyprland"
 check "a failed rebuild keeps it current" test "$(readlink "$T/opt/hyprland/current")" = v0.55.0-1
 check "a failed rebuild isn't marked complete" test ! -e "$(inst)/quickspace-pins"
@@ -366,9 +379,9 @@ check "a rebuild removes the old build" test ! -e "$old"
 teardown
 
 # Opting out of the build, after one, uses apt's Hyprland again.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 ln -s /usr/bin/true "$T/usr-local-bin/hyprctl.keep"
-ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "--no-build-hyprland removes the build's links" test ! -e "$T/usr-local-bin/Hyprland" -a ! -L "$T/usr-local-bin/hyprctl"
 check "--no-build-hyprland leaves other links" test -L "$T/usr-local-bin/hyprctl.keep"
 check "--no-build-hyprland says so" has "$output" "which point to a source build"
@@ -376,20 +389,20 @@ teardown
 
 # A switch back to apt that removes one link but not the other puts the
 # first back, so the two commands never come from different builds.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
-ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_RM_KEEPS=hyprctl
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_RM_KEEPS=hyprctl
 check "a half-failed unlink restores the other link" test "$(readlink "$T/usr-local-bin/Hyprland")" = "$T/opt/hyprland/current/bin/Hyprland"
 check "a half-failed unlink keeps the one it couldn't remove" test -L "$T/usr-local-bin/hyprctl"
 check "a half-failed unlink removes them all in one command" has "$calls" "sudo rm -f $T/usr-local-bin/Hyprland $T/usr-local-bin/hyprctl $T/usr-local-bin/start-hyprland"
 teardown
 
 # If apt's Hyprland doesn't install, the build's links are all there is.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
-ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_APT_GET_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_APT_GET_FAILS=1
 check "a failed apt install keeps the build's links" test "$(readlink -f "$T/usr-local-bin/Hyprland")" = "$(inst)/bin/Hyprland"
 teardown
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
-ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MISSING=hyprland
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MISSING=hyprland
 check "a missing apt Hyprland keeps the build's links" test -L "$T/usr-local-bin/Hyprland"
 teardown
 
@@ -404,7 +417,7 @@ for cmd in Hyprland hyprctl; do
     ln -s "$legacy/bin/$cmd" "$T/usr-local-bin/$cmd"
 done
 echo "old pins" > "$legacy/quickspace-pins"
-ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
+ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_LN_FAILS=1
 check "a build a link points into is kept" test -x "$legacy/bin/Hyprland"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "once relinked, that build is removed" test ! -e "$legacy"
@@ -417,7 +430,7 @@ setup
 printf '#!/bin/sh\n' > "$T/usr-local-bin/Hyprland"
 mkdir -p "$T/opt/hyprland/my-hyprland/bin" "$T/opt/hyprland/v0.50.0-1"
 touch "$T/opt/hyprland/v0.50.0-1/notes"
-ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "an existing command isn't replaced" test ! -L "$T/usr-local-bin/Hyprland"
 check "an existing command is named" has "$output" "NOT LINKING Hyprland: $T/usr-local-bin/Hyprland is already there"
 check "the other command is still linked" test "$(readlink "$T/usr-local-bin/hyprctl")" = "$T/opt/hyprland/current/bin/hyprctl"
@@ -427,23 +440,23 @@ teardown
 
 # A link that isn't the build's stays.
 setup; ln -s /usr/bin/true "$T/usr-local-bin/Hyprland"
-ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "--no-build-hyprland keeps someone else's link" test -L "$T/usr-local-bin/Hyprland"
 teardown
 
 # Debian 13 has neither g++-16 nor xkbcommon 1.11: keep apt's Hyprland.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.49.0+ds-1 FAKE_MISSING=g++-16 FAKE_APT_XKB=1.7.0-2
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.49.0+ds-1 FAKE_MISSING=g++-16 FAKE_APT_XKB=1.7.0-2
 check "without g++-16 there's no build" lacks "$calls" "cmake"
-check "without g++-16 apt's Hyprland installs" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle"
+check "without g++-16 apt's Hyprland installs" has "$calls" "apt-get install -y --no-upgrade hyprland xdg-desktop-portal-hyprland hypridle"
 check "without g++-16 says what's missing" has "$output" "it has g++-16 none, libxkbcommon 1.7.0"
 teardown
 
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MISSING=liblua5.5-dev
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MISSING=liblua5.5-dev
 check "without Lua 5.5 there's no build" lacks "$calls" "cmake"
 teardown
 
 # A finished build outlives the toolchain that built it.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 : > "$CALLS"
 run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_APT_GXX=4:14.2.0-1
 check "a finished build without the toolchain isn't rebuilt" lacks "$calls" "cmake"
@@ -452,13 +465,13 @@ check "a finished build without the toolchain skips apt's Hyprland" lacks "$call
 teardown
 
 # An apt-cache that can't answer isn't taken for "no Hyprland".
-setup; ARGS=(); run FAKE_APT_CACHE_FAILS=1
+setup; ARGS=(--hyprland); run FAKE_APT_CACHE_FAILS=1
 check "an apt-cache failure doesn't build" lacks "$calls" "cmake"
 check "an apt-cache failure says so" has "$output" "couldn't ask apt for its Hyprland version"
-check "an apt-cache failure installs everything" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle"
+check "an apt-cache failure installs everything" has "$calls" "apt-get install -y --no-upgrade hyprland xdg-desktop-portal-hyprland hypridle"
 teardown
 
-setup; ARGS=(); run FAKE_APT_HYPRLAND="(none)"
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND="(none)"
 check "no apt Hyprland builds from source" has "$calls" "cmake -S $T/src/hyprland-build/Hyprland"
 teardown
 
@@ -481,20 +494,20 @@ check "only-hyprland: and says so" has "$output" "apt's Hyprland is 0.57.1, new 
 check "only-hyprland: and succeeds" test "$status" -eq 0
 teardown
 
-setup; ARGS=(--no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "--no-build-hyprland doesn't build" lacks "$calls" "cmake"
-check "--no-build-hyprland installs apt's Hyprland" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle"
+check "--no-build-hyprland installs apt's Hyprland" has "$calls" "apt-get install -y --no-upgrade hyprland xdg-desktop-portal-hyprland hypridle"
 teardown
 
-setup; ARGS=(--no-install); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland --no-install); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "--no-install doesn't build" lacks "$calls" "cmake"
 teardown
 
 # A pin whose tag was moved to another commit isn't built: its build files
 # never run, and nothing after it is built either.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MOVED_PIN=hyprgraphics
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MOVED_PIN=hyprgraphics
 check "a moved pin is named" has "$output" "hyprgraphics's v0.6.0 tag is commit 0000000000000000000000000000000000000000, not the pinned "
-check "a moved pin is a warning while tidewm's session runs" test "$status" -eq 0
+check "a moved pin is a warning while tidesway's session runs" test "$status" -eq 0
 check "a moved pin runs no build" lacks "$calls" "cmake -S $T/src/hyprland-build/hyprgraphics "
 check "a moved pin stops the build" lacks "$calls" "cmake -S $T/src/hyprland-build/Hyprland "
 check "a moved pin's clone is removed" test ! -e "$T/src/hyprland-build/hyprgraphics"
@@ -504,17 +517,17 @@ teardown
 # A pin with no tag is its commit, checked out from a whole clone, through
 # the mirror's rule as a tag's clone is; a checkout that isn't that commit
 # isn't built either.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "a commit pin is a whole clone, which any server serves" has "$calls" "git clone --quiet --no-checkout https://github.com/hyprwm/aquamarine.git $T/src/hyprland-build/aquamarine"
 check "not a partial one, which some refuse" lacks "$calls" "--filter=blob:none https://github.com/hyprwm"
 check "of the commit Hyprland's flake.lock names" has "$calls" "git -C $T/src/hyprland-build/aquamarine -c advice.detachedHead=false checkout --quiet ad4484335fc327a6cf010f455ae258c397861ee0"
 check "a commit pin is named by its commit" has "$output" "Building aquamarine ad44843"
 teardown
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MOVED_PIN=aquamarine
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MOVED_PIN=aquamarine
 check "a commit pin checked out as another commit is named" has "$output" "aquamarine's checkout is commit 0000000000000000000000000000000000000000, not the pinned ad4484335fc327a6cf010f455ae258c397861ee0"
 check "and isn't built" lacks "$calls" "cmake -S $T/src/hyprland-build/aquamarine "
 teardown
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 GITHUB_PREFIX=https://ghe.example.com GIT_CONFIG_COUNT=0
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 GITHUB_PREFIX=https://ghe.example.com GIT_CONFIG_COUNT=0
 check "a commit pin's clone goes through the mirror" has "$calls" "git clone --quiet --no-checkout https://github.com/hyprwm/aquamarine.git $T/src/hyprland-build/aquamarine
 git config: url.https://ghe.example.com/.insteadOf=https://github.com/"
 check "and so does its checkout" has "$calls" "checkout --quiet ad4484335fc327a6cf010f455ae258c397861ee0
@@ -522,42 +535,42 @@ git config: url.https://ghe.example.com/.insteadOf=https://github.com/"
 teardown
 
 # A failed step stops the build before anything is linked or recorded.
-setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 check "a failed build step is reported" has "$output" "building Hyprland failed; the sources are in $T/src/hyprland-build"
-check "a failed build is a warning while tidewm's session runs" test "$status" -eq 0
+check "a failed build is a warning while tidesway's session runs" test "$status" -eq 0
 check "which says the Hyprland session won't show" has "$output" "the tide (Hyprland) session won't show at the login screen"
-check "and installs only tidewm's" has "$calls" "install-session PREFIX=/usr SESSIONS=tide-tidewm"
+check "and installs only tidesway's" has "$calls" "install-session PREFIX=/usr SESSIONS=tide-tidesway"
 check "a failed build stops before Hyprland" lacks "$calls" "cmake -S $T/src/hyprland-build/Hyprland"
 check "a failed build isn't marked complete" test ! -e "$(inst)/quickspace-pins"
 check "a failed build says a rerun resumes" has "$output" "a rerun resumes from the step that failed"
 check "a failed build links nothing" test ! -e "$T/usr-local-bin/Hyprland"
 teardown
-# With no tidewm either, there's no session, so it's fatal, unless errors
+# With no tidesway either, there's no session, so it's fatal, unless errors
 # are ignored.
-setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(--no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(--hyprland --no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 check "with neither compositor, a failed build is fatal" test "$status" -ne 0
-check "and says why" has "$output" "neither Hyprland 0.56.2 or later nor tidewm is installed, so tide has no session to log in to"
+check "and says why" has "$output" "none of tidesway, tidewm or Hyprland 0.56.2 or later is installed, so tide has no session to log in to"
 check "a failed build doesn't claim success" lacks "$output" "tide installed"
-ARGS=(--no-tidewm --no-tidesway --ignore-errors); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+ARGS=(--hyprland --no-tidewm --no-tidesway --ignore-errors); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
 check "--ignore-errors carries on past a failed build" has "$output" "tide installed"
 teardown
 
 # A Hyprland installed too old for tide's config is upgraded to apt's, which
 # isn't, without --upgrade: installs alone leave it be.
-setup; ARGS=(); run FAKE_APT_INSTALLED="hyprland=0.50.0-1"
+setup; ARGS=(--hyprland); run FAKE_APT_INSTALLED="hyprland=0.50.0-1"
 check "an installed Hyprland too old for tide is upgraded" has "$calls" "apt-get install -y --only-upgrade hyprland"
 teardown
 
 # Hyprland's build upgrades an installed libxkbcommon too old for it.
-setup; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_APT_INSTALLED="libxkbcommon-dev=1.7.0-2"
+setup; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_APT_INSTALLED="libxkbcommon-dev=1.7.0-2"
 check "an installed libxkbcommon too old for Hyprland's build is upgraded" has "$calls" "apt-get install -y --only-upgrade libxkbcommon-dev"
 teardown
 
 # A mirror behind GitHub that lacks a pinned commit is named, with how far
 # it has got, rather than git's "unable to read tree".
-setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(--no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
+setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"; ARGS=(--hyprland --no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
 check "a pinned commit the mirror lacks is named" has "$output" "has no commit cd1aba6, which this Hyprland is pinned to; its newest is cc9a8fd, from 2026-09-15"
-check "with no Hyprland to keep, nor tidewm, it's fatal" test "$status" -ne 0
+check "with no Hyprland to keep, nor tidesway, it's fatal" test "$status" -ne 0
 teardown
 
 # The Hyprland built before is kept, when it's new enough, and setup goes on.
@@ -566,7 +579,7 @@ mkdir -p "$T/opt/hyprland/v0.56.2-1/bin"
 printf '#!/bin/sh\necho "Hyprland 0.56.2 built from branch  at commit 1"\n' > "$T/opt/hyprland/v0.56.2-1/bin/Hyprland"
 chmod +x "$T/opt/hyprland/v0.56.2-1/bin/Hyprland"
 ln -s "$T/opt/hyprland/v0.56.2-1/bin/Hyprland" "$T/usr-local-bin/Hyprland"
-ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
+ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
 check "a failed build keeps the Hyprland built before" has "$output" "keeping Hyprland 0.56.2, built before, as the new build failed"
 check "and setup goes on" test "$status" -eq 0
 check "and its link stays" test -L "$T/usr-local-bin/Hyprland"
@@ -578,22 +591,22 @@ mkdir -p "$T/opt/hyprland/v0.50.0-1/bin"
 printf '#!/bin/sh\necho "Hyprland 0.50.0 built from branch  at commit 1"\n' > "$T/opt/hyprland/v0.50.0-1/bin/Hyprland"
 chmod +x "$T/opt/hyprland/v0.50.0-1/bin/Hyprland"
 ln -s "$T/opt/hyprland/v0.50.0-1/bin/Hyprland" "$T/usr-local-bin/Hyprland"
-ARGS=(--no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
+ARGS=(--hyprland --no-tidewm --no-tidesway); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_MIRROR_LACKS=hyprland-protocols
 check "a build too old for tide isn't kept" lacks "$output" "keeping Hyprland"
 check "so the failure is fatal" test "$status" -ne 0
 teardown
 
-# With tidewm's session alone, what both sessions need is still checked:
+# With tidesway's session alone, what every session needs is still checked:
 # without uwsm, which tide-session starts it through, it can't start.
-setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland" "$T/usr-bin/uwsm"; ARGS=(); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
-check "a tidewm-only install without uwsm says it can't start" has "$output" "the tide (tidewm) session won't start: it starts through uwsm, which isn't installed"
+setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland" "$T/usr-bin/uwsm"; ARGS=(--hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4 FAKE_CMAKE_FAILS=hyprlang
+check "a tidesway-only install without uwsm says it can't start" has "$output" "the tide (tidesway) session won't start: it starts through uwsm, which isn't installed"
 check "and isn't ready to log in to" test "$status" -ne 0
 teardown
 
 # Compositors are looked up on the login session's PATH: an older Hyprland
 # of this user's own, ahead on theirs, doesn't take a working session away.
-setup; ARGS=(); run FAKE_HYPRLAND_VERSION=0.50.0
-check "a user's older Hyprland doesn't drop the Hyprland session" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidewm"
+setup; ARGS=(--hyprland); run FAKE_HYPRLAND_VERSION=0.50.0
+check "a user's older Hyprland doesn't drop the Hyprland session" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidesway"
 teardown
 
 # With no compositor, the entries are taken off before setup stops, so none
@@ -601,7 +614,7 @@ teardown
 setup; rm -f "$T/bin/Hyprland" "$T/usr-bin/Hyprland"
 mkdir -p "$T/share/wayland-sessions"
 printf '[Desktop Entry]\nName=tide\nTryExec=uwsm\n' > "$T/share/wayland-sessions/tide.desktop"
-ARGS=(--no-tidewm --no-tidesway --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
+ARGS=(--hyprland --no-tidewm --no-tidesway --no-build-hyprland); run FAKE_APT_HYPRLAND=0.53.3+ds-4
 check "with no compositor, setup stops" test "$status" -ne 0
 check "having taken the stale entry off the login screen" test ! -e "$T/share/wayland-sessions/tide.desktop"
 teardown

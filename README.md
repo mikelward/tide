@@ -85,39 +85,37 @@ For your browser tabs in the switcher, add tide for Chrome (mikelward/tideco) or
 the tide connector to Chrome or Brave. The connector loads unpacked from
 `connector/` (`connector/README.md`).
 
-Then pick **tide (Hyprland)** at the display manager. It runs Hyprland through
-uwsm as `tide-hyprland`, which gives the session its own systemd
-target, so tide's units never start in a plain Hyprland or Plasma
-login (SPEC.md §5.3). If the display manager doesn't list the session,
+Then pick **tide (tidesway)** at the display manager. `install/tide-setup`
+builds tidesway (mikelward/tidesway, tide's fork of sway) by default from
+its latest main, unless given `--no-tidesway`, on Debian, Ubuntu, Fedora
+and Arch, and builds the wlroots 0.20 it needs where the distro has none
+(Ubuntu 26.04, Debian 13, a Fedora without it).
+
+**tide (Hyprland)** (`--hyprland`) and **tide (tidewm)** (`--tidewm`,
+mikelward/tidewm, tide's fork of dwl) remain available as opt-in sessions.
+Hyprland runs through uwsm as `tide-hyprland`, giving the session its own
+systemd target so tide's units never start in a plain Hyprland or Plasma
+login (SPEC.md §5.3). Each session shows at the login screen only where its
+compositor is installed, and setup warns about one that was requested and
+couldn't be installed. If the display manager doesn't list a session,
 install it with `sudo make install-session PREFIX=/usr`.
 
-**tide (tidewm)** is the same session on tidewm, tide's fork of dwl
-(mikelward/tidewm). `install/tide-setup` builds it beside Hyprland, unless
-given `--no-tidewm`, on Debian, Ubuntu, Fedora and Arch, and builds the
-wlroots 0.20 it needs where the distro has none (Ubuntu 26.04, Debian 13, a
-Fedora without it).
-**tide (tidesway)** is that session again on tidesway, tide's fork of sway
-(mikelward/tidesway), which reads tidewm's config and speaks its IPC. Setup
-builds it the same way, from its latest main, unless given `--no-tidesway`.
-It's still being built, and no one has logged in to it yet.
-Each session shows at the login screen only where its compositor is
-installed, and setup warns about one that couldn't be. The shell reads
-tidewm's IPC there: the bar's workspaces, windows, title and layout
-symbol, the switcher, the launcher's screenshots and the Sharing pill
-all work, and screen sharing goes through xdg-desktop-portal-wlr, which
-`tide doctor` checks for. Its maintainer uses it every day. Hyprland's
-stays the default. tidewm's keys are tide's own config,
-`~/.config/tidewm/tide.conf`, which `make install` puts there. The
-session reads it first, then your `~/.config/tidewm/config`, then what
-tide's settings pages saved, so yours says only what it changes
+In the tidesway and tidewm sessions, the shell reads sway/tidewm IPC: the
+bar's workspaces, windows, title and layout symbol, the switcher, the
+launcher's screenshots and the Sharing pill all work, and screen sharing
+goes through xdg-desktop-portal-wlr, which `tide doctor` checks for. Keys
+are tide's own config, `~/.config/tidewm/tide.conf`, which `make install`
+puts there. The session reads it first, then your `~/.config/tidewm/config`,
+then what tide's settings pages saved, so yours says only what it changes
 (SPEC.md §6.8).
 
 `make install-session` also installs tide's greeter, for greetd (SPEC.md
-§11): `tide-greeter`, which runs tidewm (one with `-k`) or else Hyprland,
-with its own config and the greeter on the lock's face, plus a copy of
-the shell for it and a greetd config template in `$(PREFIX)/share/tide/greeter/greetd.toml`.
-`install/tide-setup --greeter` switches your display manager to it, and
-`--no-greeter` switches back. By hand, as root:
+§11): `tide-greeter`, which runs tidesway, tidewm (one with `-k`) or else
+Hyprland, with its own config and the greeter on the lock's face, plus a
+copy of the shell for it and a greetd config template in
+`$(PREFIX)/share/tide/greeter/greetd.toml`. `install/tide-setup --greeter`
+switches your display manager to it, and `--no-greeter` switches back. By
+hand, as root:
 
 - install greetd, and copy the template to `/etc/greetd/config.toml` with
   `user` set to the greeter account your greetd package created;

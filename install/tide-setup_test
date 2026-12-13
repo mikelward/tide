@@ -10,12 +10,18 @@ set -e
 
 setup; ARGS=(); run
 check "exits 0" test "$status" -eq 0
-check "installs Hyprland, hypridle and uwsm" has "$calls" "hyprland hypridle hyprlock uwsm"
+check "installs hypridle, hyprlock and uwsm" has "$calls" "hypridle hyprlock uwsm"
+check "by default, installs no Hyprland package" lacks "$calls" " hyprland "
+check "by default, installs no Hyprland portal" lacks "$calls" "xdg-desktop-portal-hyprland"
 check "installs hyprlock, the lock screen Super+L and hypridle run" has "$calls" " hyprlock "
 check "installs the transitional owners" has "$calls" "waybar"
 check "clones nothing of tide's" lacks "$calls" "tide.git"
 check "a fresh account gets tide's hypridle config" cmp -s "$T/src/tide/hypr/hypridle.conf" "$T/home/.config/hypr/hypridle.conf"
 check "and is told" has "$output" "Installed tide's idle settings"
+teardown
+
+setup; ARGS=(--hyprland); run
+check "--hyprland installs Hyprland, its portal, hypridle and uwsm" has "$calls" "hyprland xdg-desktop-portal-hyprland hypridle hyprlock uwsm"
 teardown
 
 # Your own hypridle config is kept, a link to one too.
@@ -83,23 +89,26 @@ check "a newer Go is fine" test "$status" -eq 0
 teardown
 
 setup; ARGS=(); run SETUP_OS=redhat
-check "Fedora installs Hyprland and Go with dnf" has "$calls" "dnf install -y --setopt=best=False hyprland hypridle"
+check "Fedora installs hypridle, uwsm and Go with dnf" has "$calls" "dnf install -y --setopt=best=False hypridle hyprlock uwsm"
 check "Fedora installs its swaync, notify-send, Go and python3" has "$calls" "SwayNotificationCenter libnotify golang python3"
+teardown
+setup; ARGS=(--hyprland); run SETUP_OS=redhat
+check "Fedora --hyprland installs Hyprland and its portal with dnf" has "$calls" "dnf install -y --setopt=best=False hyprland xdg-desktop-portal-hyprland hypridle"
 teardown
 
 # Fedora has no swww, and dnf refuses the lot over one unknown name, so dnf
-# is asked first and the rest, Hyprland too, install together. swaybg
-# draws the wallpaper in swww's place, so its absence isn't a failure.
+# is asked first and the rest install together. swaybg draws the wallpaper
+# in swww's place, so its absence isn't a failure.
 setup; ARGS=(); run SETUP_OS=redhat FAKE_MISSING=swww
 check "Fedora: a missing package isn't fatal" test "$status" -eq 0
 check "Fedora: a missing swww, beside swaybg, isn't named" lacks "$output" "swww"
 check "Fedora: nor warned about" lacks "$output" "Warning:"
-check "Fedora: the rest install in one go" has "$calls" "dnf install -y --setopt=best=False hyprland hypridle hyprlock uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk waybar swaybg fuzzel"
+check "Fedora: the rest install in one go" has "$calls" "dnf install -y --setopt=best=False hypridle hyprlock uwsm xdg-desktop-portal-gtk waybar swaybg fuzzel"
 teardown
 
 setup; ARGS=(); run SETUP_OS=redhat FAKE_DNF_QUERY_FAILS=1
 check "Fedora: a dnf query failure says so" has "$output" "couldn't ask dnf which packages exist"
-check "Fedora: a dnf query failure installs everything" has "$calls" "dnf install -y --setopt=best=False hyprland hypridle"
+check "Fedora: a dnf query failure installs everything" has "$calls" "dnf install -y --setopt=best=False hypridle hyprlock"
 teardown
 
 setup; ARGS=(); run SETUP_OS=redhat
@@ -114,14 +123,14 @@ teardown
 # before the main install asks dnf for them.
 setup; ARGS=(); run SETUP_OS=redhat
 check "Fedora enables Hyprland's COPR" has "$calls" "sudo dnf copr enable -y lionheartp/Hyprland"
-first=$(printf '%s\n' "$calls" | grep -n -e 'copr enable -y lionheartp/Hyprland' -e 'install -y --setopt=best=False hyprland' | cut -d: -f2- | head -n 1)
-check "before it installs Hyprland" has "$first" "copr enable"
+first=$(printf '%s\n' "$calls" | grep -n -e 'copr enable -y lionheartp/Hyprland' -e 'install -y --setopt=best=False hypridle' | cut -d: -f2- | head -n 1)
+check "before it installs uwsm and hypridle" has "$first" "copr enable"
 teardown
 
 setup; ARGS=(); run SETUP_OS=redhat FAKE_DNF_COPR_FAILS=lionheartp/Hyprland
 check "a failed Hyprland COPR isn't fatal" test "$status" -eq 0
 check "a failed Hyprland COPR says the session won't start" has "$output" "couldn't enable the lionheartp/Hyprland COPR"
-check "a failed Hyprland COPR still installs the rest" has "$calls" "dnf install -y --setopt=best=False hyprland hypridle"
+check "a failed Hyprland COPR still installs the rest" has "$calls" "dnf install -y --setopt=best=False hypridle hyprlock"
 check "a failed Hyprland COPR still enables Quickshell's" has "$calls" "dnf copr enable -y errornointernet/quickshell"
 teardown
 
@@ -612,9 +621,12 @@ check "Arch's Qt has the effects module already, so nothing is missing" lacks "$
 teardown
 
 setup; ARGS=(); run SETUP_OS=arch
-check "Arch installs Hyprland and Go with pacman" has "$calls" "pacman -S --needed --noconfirm hyprland hypridle"
+check "Arch installs hypridle, uwsm and Go with pacman" has "$calls" "pacman -S --needed --noconfirm hypridle hyprlock uwsm"
 check "Arch installs its swaync, notify-send, Go and python" has "$calls" "swaync libnotify go python"
 check "Arch never builds Hyprland" lacks "$calls" "cmake"
+teardown
+setup; ARGS=(--hyprland); run SETUP_OS=arch
+check "Arch --hyprland installs Hyprland and its portal with pacman" has "$calls" "pacman -S --needed --noconfirm hyprland xdg-desktop-portal-hyprland hypridle"
 teardown
 
 # pacman (like dnf) refuses a whole transaction over one unknown package, so
@@ -622,7 +634,7 @@ teardown
 setup; ARGS=(); run SETUP_OS=arch FAKE_MISSING=satty
 check "a missing satty isn't fatal" test "$status" -eq 0
 check "a missing satty is said" has "$output" "couldn't install satty"
-check "a missing satty leaves the rest installed" has "$calls" "pacman -S --needed --noconfirm hyprland hypridle"
+check "a missing satty leaves the rest installed" has "$calls" "pacman -S --needed --noconfirm hypridle hyprlock"
 main=$(printf '%s\n' "$calls" | grep 'hypridle')
 check "satty isn't in the main transaction" lacks "$main" "satty"
 check "satty is asked for on its own" has "$calls" "pacman -S --needed --noconfirm satty"
@@ -711,7 +723,7 @@ teardown
 setup; ARGS=(); run SETUP_OS=arch FAKE_MISSING="swww grim"
 check "Arch: a missing package isn't fatal" test "$status" -eq 0
 check "Arch: a missing package is named" has "$output" "could not install: grim; install them manually"
-check "Arch: the rest install in one go" has "$calls" "pacman -S --needed --noconfirm hyprland hypridle hyprlock uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk waybar swaybg fuzzel slurp"
+check "Arch: the rest install in one go" has "$calls" "pacman -S --needed --noconfirm hypridle hyprlock uwsm xdg-desktop-portal-gtk waybar swaybg fuzzel slurp"
 teardown
 
 # An AUR package isn't in the sync databases, and pacman -S refuses it too.
@@ -722,13 +734,13 @@ teardown
 
 setup; ARGS=(); run SETUP_OS=arch FAKE_PACMAN_QUERY_FAILS=1
 check "Arch: a pacman query failure says so" has "$output" "couldn't ask pacman which packages exist"
-check "Arch: a pacman query failure installs everything" has "$calls" "pacman -S --needed --noconfirm hyprland hypridle"
+check "Arch: a pacman query failure installs everything" has "$calls" "pacman -S --needed --noconfirm hypridle hyprlock"
 teardown
 
 setup; ARGS=(); run SETUP_OS=unknown
-check "an unknown OS names what to install" has "$output" "unknown OS; install Hyprland"
+check "an unknown OS names what to install" has "$output" "unknown OS; install tidesway"
 check "an unknown OS names hyprlock among the packages" has "$output" " hypridle hyprlock uwsm "
-check "an unknown OS names the portal and clipboard tools" has "$output" "xdg-desktop-portal-hyprland"
+check "an unknown OS names the portal and clipboard tools" has "$output" "xdg-desktop-portal-gtk"
 check "an unknown OS names python3, for tide doctor" has "$output" "python3"
 check "an unknown OS installs nothing" lacks "$calls" "install -y"
 teardown
@@ -743,7 +755,7 @@ check "a missing swww, beside swaybg, isn't named" lacks "$output" "swww"
 check "nor warned about" lacks "$output" "Warning:"
 check "nor a failure" lacks "$output" "Failed:"
 check "swaybg is installed in its place" has "$output" " swaybg "
-check "the rest install in one go" has "$calls" "apt-get install -y --no-upgrade hyprland hypridle hyprlock uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk waybar swaybg fuzzel"
+check "the rest install in one go" has "$calls" "apt-get install -y --no-upgrade hypridle hyprlock uwsm xdg-desktop-portal-gtk waybar swaybg fuzzel"
 check "the rest install in one go, notify-send, Go and python3 too" has "$calls" "playerctl jq make xdg-terminal-exec hyprpolkitagent swayidle swaylock sway-notification-center libnotify-bin golang python3"
 check "satty is asked for, for the screenshot's Annotate" has "$calls" "apt-get install -y --no-upgrade satty"
 check "Debian gets nm-connection-editor from network-manager-gnome" has "$calls" "apt-get install -y --no-upgrade network-manager-gnome"
@@ -768,8 +780,8 @@ teardown
 # When apt itself fails (offline, say), that's one failure, not one per
 # package.
 setup; ARGS=(); run FAKE_MISSING=nothing FAKE_APT_GET_FAILS=1
-check "a failed apt is reported once" test "$(printf '%s\n' "$calls" | grep -c '^apt-get install -y --no-upgrade hyprland')" -eq 1
-check "a failed apt names what didn't install" has "$output" "could not install: hyprland hypridle"
+check "a failed apt is reported once" test "$(printf '%s\n' "$calls" | grep -c '^apt-get install -y --no-upgrade hypridle')" -eq 1
+check "a failed apt names what didn't install" has "$output" "could not install: hypridle hyprlock"
 teardown
 
 # The fake apt fails as when another program holds dpkg's lock. Run on its
@@ -908,27 +920,32 @@ teardown
 setup; ARGS=(--no-tidewm --no-tidesway); rm "$T/usr-bin/uwsm"; run FAKE_ENTRY_TRYEXEC=
 check "session: an entry without TryExec is always listed" test "$status" -eq 0
 teardown
-# Beside it, tide (tidewm)'s session is checked too, and starts through uwsm.
+# Beside it, tide (tidesway)'s session is checked too, and starts through uwsm.
 setup; ARGS=(); rm "$T/usr-bin/uwsm"; run FAKE_ENTRY_TRYEXEC=
-check "session: with both sessions, tidewm's missing uwsm ends the run" test "$status" -ne 0
-check "session: and is named" has "$output" "the tide (tidewm) session won't start: it starts through uwsm, which isn't installed"
+check "session: with both sessions, tidesway's missing uwsm ends the run" test "$status" -ne 0
+check "session: and is named" has "$output" "the tide (tidesway) session won't start: it starts through uwsm, which isn't installed"
 teardown
 # A missing uwsm is said once, not for each session.
 setup; ARGS=(); rm "$T/usr-bin/uwsm"; run
-check "session: with both sessions, a missing uwsm is said once" lacks "$output" "the tide (tidewm) session won't start"
+check "session: with both sessions, a missing uwsm is said once" lacks "$output" "the tide (tidesway) session won't start"
 teardown
 
 # Hyprland on the user's PATH alone (the mock the rest of the run uses)
 # isn't on the session's.
-# With tidewm, that's only a warning: tidewm's session is still there.
+# By default, Hyprland is opt-in, so its absence beside tidesway is quiet.
 setup; ARGS=(); rm "$T/usr-bin/Hyprland"; run
-check "session: no Hyprland is a warning beside tidewm" test "$status" -eq 0
+check "session: no Hyprland is fine beside tidesway" test "$status" -eq 0
+check "session: and quiet without --hyprland" lacks "$output" "Hyprland isn't installed"
+teardown
+# With --hyprland, its absence beside tidesway is a warning.
+setup; ARGS=(--hyprland); rm "$T/usr-bin/Hyprland"; run
+check "session: --hyprland with no Hyprland is a warning beside tidesway" test "$status" -eq 0
 check "session: no Hyprland says the session won't show" has "$output" "Hyprland isn't installed, so the tide (Hyprland) session won't show at the login screen"
 teardown
-# Without tidewm, there's no session at all.
+# Without tidesway or tidewm, there's no session at all.
 setup; ARGS=(--no-tidewm --no-tidesway); rm "$T/usr-bin/Hyprland"; run
 check "session: no Hyprland ends the run" test "$status" -ne 0
-check "session: no Hyprland says there's no session" has "$output" "neither Hyprland 0.56.2 or later nor tidewm is installed"
+check "session: no Hyprland says there's no session" has "$output" "none of tidesway, tidewm or Hyprland 0.56.2 or later is installed"
 teardown
 setup; ARGS=(); mv "$T/usr-bin/Hyprland" "$T/usr-bin/start-hyprland"; run
 check "session: start-hyprland alone can start it" lacks "$output" "the tide session won't start"
@@ -957,7 +974,7 @@ check "session: and says nothing of it" lacks "$output" "the tide session can't 
 teardown
 
 # Each problem is named, not just the first.
-setup; ARGS=(--ignore-errors); rm "$T/usr-bin/uwsm" "$T/usr-bin/Hyprland"; run
+setup; ARGS=(--hyprland --ignore-errors); rm "$T/usr-bin/uwsm" "$T/usr-bin/Hyprland"; run
 check "session: no uwsm and no Hyprland names uwsm" has "$output" "it starts through uwsm, which isn't installed"
 check "session: and names Hyprland" has "$output" "Hyprland isn't installed, so the tide (Hyprland) session won't show"
 teardown
@@ -1203,12 +1220,12 @@ log() { cat "$T/home/.local/state/setup/setup.log" 2>/dev/null; }
 
 setup; ARGS=(); run
 check "quiet: a package step says what it installed" has "$output" "Installing tide's apt packages
-Installed: hyprland hypridle hyprlock uwsm "
+Installed: hypridle hyprlock uwsm "
 check "quiet: and Quickshell's" has "$output" "Installing Quickshell
 Installed: quickshell qml6-module-qtquick-effects"
 check "quiet: apt's own lines aren't shown" lacks "$output" "Setting up"
-check "quiet: they're in the log" has "$(log)" "+ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-upgrade hyprland hypridle"
-check "quiet: what apt said, too" has "$(log)" "Setting up hyprland (1.0-1) ..."
+check "quiet: they're in the log" has "$(log)" "+ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-upgrade hypridle hyprlock"
+check "quiet: what apt said, too" has "$(log)" "Setting up hypridle (1.0-1) ..."
 check "quiet: make's lines aren't shown" lacks "$output" "install -m 644"
 check "quiet: they're in the log" has "$(log)" "+ make -C $T/src/tide install GO=go
 install -m 644"
@@ -1224,8 +1241,6 @@ Installing Quickshell
 Nothing new to install
 Installing fcitx5, for accents in tide
 Nothing new to install
-Installing tidewm's build dependencies
-Nothing new to install
 Installing tidesway's build dependencies
 Nothing new to install
 tide-setup finished with no warnings or errors"
@@ -1235,14 +1250,14 @@ teardown
 setup; ARGS=(); run SETUP_OS=redhat
 check "quiet: dnf's step has a header" has "$output" "Installing tide's dnf packages"
 check "quiet: and says what it installed" has "$output" "
-Installed: hyprland hypridle "
+Installed: hypridle hyprlock "
 check "quiet: dnf's own lines aren't shown" lacks "$output" "  Installing"
 teardown
 
 setup; ARGS=(); run SETUP_OS=arch FAKE_MISSING=swww FAKE_INSTALLED=swww
 check "quiet: pacman's step says what it installed" has "$output" "Installing tide's pacman packages
-Installed: hyprland hypridle "
-check "quiet: pacman's own lines aren't shown" lacks "$output" "installing hyprland..."
+Installed: hypridle hyprlock "
+check "quiet: pacman's own lines aren't shown" lacks "$output" "installing hypridle..."
 check "Arch: an AUR-installed package isn't a failure" lacks "$output" "Failed:"
 teardown
 
@@ -1255,7 +1270,7 @@ check "quiet: a failed install shows what apt said, and where the log is" has "$
     E: Package 'satty' has no installation candidate"
 check "quiet: the step names it" has "$output" "
 Failed: satty"
-check "quiet: and the rest still installed" has "$output" "Installed: hyprland "
+check "quiet: and the rest still installed" has "$output" "Installed: hypridle "
 teardown
 
 # apt's output goes to the log, so it mustn't ask anything there: debconf
@@ -1269,7 +1284,7 @@ check "quiet: apt always asks nothing" lacks "$(cat "$T/apt-asks")" "DEBIAN_FRON
 teardown
 
 setup; ARGS=(); run FAKE_SUDO_NO_SETENV=1
-check "quiet: apt installs where sudo won't set its frontend" has "$output" "Installed: hyprland "
+check "quiet: apt installs where sudo won't set its frontend" has "$output" "Installed: hypridle "
 check "quiet: without it, and without input" has "$(cat "$T/apt-asks")" "apt-get install DEBIAN_FRONTEND=unset stdin="
 check "quiet: and without a warning" lacks "$output" "Warning:"
 teardown
@@ -1292,7 +1307,7 @@ setup; ARGS=(); : > "$T/tty"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/apt-extracttemplates"; chmod +x "$T/bin/apt-extracttemplates"
 run APT_TTY="$T/tty"
 check "with a terminal, apt asks debconf's questions on it" \
-    has "$calls" "apt-get install -y --no-upgrade hyprland"
+    has "$calls" "apt-get install -y --no-upgrade hypridle"
 check "through a hook it runs before it installs" \
     has "$calls" "-o DPkg::Pre-Install-Pkgs::=set --; while read -r deb; do set -- \"\$@\" \"\$deb\"; done; test \"\$#\" -eq 0 || DEBIAN_FRONTEND=readline /usr/sbin/dpkg-preconfigure \"\$@\" <$T/tty >$T/tty 2>&1 || true"
 check "and apt itself still asks nothing" lacks "$(cat "$T/apt-asks")" "DEBIAN_FRONTEND=unset"
@@ -1310,8 +1325,8 @@ teardown
 setup; ARGS=(); mkdir -p "$T/home/.local/state/setup/setup.log"; run
 check "quiet: a log that can't be written isn't fatal" test "$status" -eq 0
 check "quiet: it says so" has "$output" "couldn't make $T/home/.local/state/setup/setup.log to keep the installers' output in, so it's shown instead"
-check "quiet: and shows what apt said" has "$output" "Setting up hyprland (1.0-1) ..."
-check "quiet: and still says what changed" has "$output" "Installed: hyprland "
+check "quiet: and shows what apt said" has "$output" "Setting up hypridle (1.0-1) ..."
+check "quiet: and still says what changed" has "$output" "Installed: hypridle "
 check "quiet: and the run finishes" has "$output" "tide installed."
 teardown
 

@@ -76,6 +76,10 @@ for arg; do
                         printf "    echo \\"tidewm: error while loading shared libraries: libwlroots-0.20.so: cannot open shared object file: No such file or directory\\" >&2\\n"
                         printf "    exit 127\\n"
                         printf "fi\\n"
+                        printf "if test \\"\\\$1\\" = -h; then\\n"
+                        printf "    if test -n \\"\\\$FAKE_TIDEWM_NO_K\\"; then echo \\"Usage: tidewm [-c config]\\" >&2; else echo \\"Usage: tidewm [-k] [-c config]\\" >&2; fi\\n"
+                        printf "    exit 1\\n"
+                        printf "fi\\n"
                         printf "echo \\"dwl v0.1.234\\" >&2\\n"
                         printf "exit 1\\n"
                     } > "\${arg#PREFIX=}/bin/tidewm"
@@ -287,6 +291,10 @@ if test "\$1" = install && test "\$2" = -C && test "\${3%/build}" != "\$3" && te
         printf "if test -n \\"\\\$FAKE_TIDESWAY_BROKEN\\"; then\\n"
         printf "    echo \\"sway: error while loading shared libraries: libwlroots-0.20.so: cannot open shared object file: No such file or directory\\" >&2\\n"
         printf "    exit 127\\n"
+        printf "fi\\n"
+        printf "if test \\"\\\$1\\" = -h; then\\n"
+        printf "    if test -n \\"\\\$FAKE_TIDESWAY_NO_K\\"; then echo \\"usage: tidesway [-c config]\\" >&2; else echo \\"usage: tidesway [-k] [-c config]\\" >&2; fi\\n"
+        printf "    exit 1\\n"
         printf "fi\\n"
         printf "echo \\"sway version 1.12-5ea0000 (Nov 15 2026, branch 'main')\\"\\n"
     } > "\$prefix/bin/tidesway"
@@ -967,7 +975,7 @@ MOCK
     # tide-greetd isn't looked up on the PATH: tide-greeter runs the one
     # beside it. uwsm is there too, as the login screen needs it to list the
     # tide session.
-    for cmd in tide-greeter tide-greetd Hyprland hyprctl qs uwsm; do
+    for cmd in tide-greeter tide-greetd tide-msg Hyprland hyprctl qs uwsm; do
         printf '#!/bin/sh\n' > "$T/usr-bin/$cmd"
         chmod +x "$T/usr-bin/$cmd"
     done

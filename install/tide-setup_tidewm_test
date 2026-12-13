@@ -28,14 +28,16 @@ old_build() {
 # deps.lock pins no tidewm.
 check "deps.lock has no tidewm pin" test -z "$(awk '!/^[ \t]*(#|$)/ && $2 == "tidewm"' "$SCRIPT_DIR/../deps.lock")"
 
-# By default tidewm is built, and its session installed beside Hyprland's.
+# By default, tidewm is opt-in and nothing of tidewm's is touched.
 setup; ARGS=(); run
-check "by default, tidewm is built" has "$calls" "tidewm.git"
-check "by default, it's linked" test -L "$T/usr-local-bin/tidewm"
-check "by default, both sessions are installed" has "$calls" "install-session PREFIX=/usr SESSIONS=tide tide-tidewm"
+check "by default, setup succeeds" test "$status" -eq 0
+check "by default, tidewm isn't cloned" lacks "$calls" "tidewm.git"
+check "by default, tidewm isn't built" lacks "$calls" "tidewm-build"
+check "by default, nothing is linked" test ! -e "$T/usr-local-bin/tidewm"
+check "by default, tidewm isn't warned about" lacks "$output" "tidewm isn't installed"
 teardown
 
-# With --no-tidewm, nothing of tidewm's is touched.
+# With --no-tidewm, nothing of tidewm's is touched either.
 setup; ARGS=(--no-tidewm); run
 check "without --tidewm, setup succeeds" test "$status" -eq 0
 # Its session's target is only asked about, as tide's other one is.
@@ -382,6 +384,11 @@ run SWAYSOCK="$T/sway.sock" FAKE_OUTDATED=0 FAKE_OUTDATED_SAYS="tidewm v0.3.100 
 check "under a tidewm older than the one installed, setup succeeds" test "$status" -eq 0
 check "and says to log out and back in, after everything it did" \
     test "$(printf '%s\n' "$output" | grep -v '^tide-setup finished' | tail -n 1)" = "$updated"
+teardown
+setup; ARGS=(); fake_tide_msg
+run SWAYSOCK="$T/sway.sock" FAKE_OUTDATED=0 FAKE_OUTDATED_SAYS="tidesway 1.12 is running, and 1.13 is installed"
+check "under an older tidesway, setup says tidesway was updated" \
+    test "$(printf '%s\n' "$output" | grep -v '^tide-setup finished' | tail -n 1)" = "tidesway was updated: the new one runs after you log out and back in."
 teardown
 setup; ARGS=(--tidewm); fake_tide_msg
 run SWAYSOCK="$T/sway.sock" FAKE_OUTDATED=1
