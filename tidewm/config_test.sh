@@ -123,10 +123,16 @@ check "and no other binding has Super+Shift+R or Super+Ctrl+R" \
 check "Super+Shift+B reports a bug with tide report-bug" \
     test "$(sed -n 's/^bindsym --name=report_bug \$mod+Shift+b exec //p' "$tmp/named")" = "tide report-bug"
 
-# Every name hyprland.lua binds, so keys.json serves both sessions, but the
-# floating rules' key and the layout used last, which have no tidewm
-# command yet.
-hnames=$(grep -oE '^ *bind\("[a-z0-9_]+"' "$hypr" | sed 's/.*"\(.*\)"/\1/' | sort -u | grep -vxE 'floating_rule|last_layout')
+# Super+Alt+F opens the Floating settings page with a rule for the
+# focused window, as on Hyprland.
+# shellcheck disable=SC2016 # $mod is the config's, not the shell's
+check "Super+Alt+F opens floating rules for the focused window" \
+    test "$(sed -n 's/^bindsym --name=floating_rule \$mod+Alt+f exec //p' "$tmp/named")" = \
+        "qs -c tide ipc call floating remember || notify-send -a tide 'No floating rules' 'Super+Alt+F opens the floating rules in the tide shell, which is not running.'"
+
+# Every name hyprland.lua binds, so keys.json serves both sessions, but
+# the layout used last, which has no tidewm command yet.
+hnames=$(grep -oE '^ *bind\("[a-z0-9_]+"' "$hypr" | sed 's/.*"\(.*\)"/\1/' | sort -u | grep -vxE 'last_layout')
 tnames=$(sed -n 's/^bindsym .*--name=\([a-z0-9_]*\) .*/\1/p' "$cfg" | sort -u)
 missing=$(printf '%s\n' "$hnames" | grep -vxF "$tnames" || true)
 check "each of hyprland.lua's named bindings is here too${missing:+: $missing}" empty "$missing"

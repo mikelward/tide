@@ -17,8 +17,9 @@ once you have agreed with it or reversed it.
   - The user name becomes `user1` unless it's shorter than three letters
     or "root", "user" or "tide", where replacing it would mangle the rest.
   - The issue's title is "tide for Linux: ", for you to finish.
-  - On tidewm and tidesway the shell logs what it sees take focus, but
-    not why: tidewm's focus guard would log its own reasons (below).
+  - On tidewm and tidesway the compositor's focus guard logs its own
+    `tide why:` reasons to stderr (and the journal), matching Hyprland's
+    Lua guard (`tidesway` #58, `tidewm` #122).
 - **How reopened windows find their workspaces** (2026-11-17, SPEC.md
   §6.5), guessed where you hadn't said:
   - Only a matching app and title send a window back. Falling back to the
