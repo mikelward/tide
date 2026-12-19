@@ -42,10 +42,10 @@ their SHA-256 sums. `make dist` makes the same files in `build/dist`.
 
 By hand, it's:
 
-    make install                       # builds tide-grant, tide-msg, tide-tz, tide-greetd, tide-agent, tide-tabs, tide-pick and tide-kwin-paste (needs Go 1.22+); layout, user units, portal config under ~/.config
+    make install                       # builds tide-grant, tide-msg, tide-tz, tide-greetd, tide-agent, tide-tabs, tide-pick, tide-kwin-paste, tide-ssh-agent and tide-ssh-askpass (needs Go 1.22+); layout, user units, portal config under ~/.config
     sudo make install-session          # session entry, compositor wrapper, `tide` and the other tide-* commands under /usr/local
     systemctl --user daemon-reload
-    systemctl --user enable tide.service tide-clipboard.service tide-fcitx5.service tide-kde.service
+    systemctl --user enable tide.service tide-clipboard.service tide-fcitx5.service tide-ssh-agent.service tide-kde.service
 
 `make install` also puts tide's Hyprland config, with its keys and rules,
 in `~/.config/hypr/tide/hyprland.lua`, which the session runs. Your
@@ -198,6 +198,19 @@ pairing agent: a device asking to pair, or to use a service, shows as a
 notification, then a prompt to confirm, type or show the code. It stands
 aside while blueman's applet runs.
 
+`tide-ssh-agent.service` runs plain OpenSSH `ssh-agent` in tide sessions
+on `$XDG_RUNTIME_DIR/tide/ssh-agent.sock` (SPEC.md §5.7), and sets
+`SSH_ASKPASS=tide-ssh-askpass` when unset so key passphrases, security-key
+PINs and `ssh-add -c` confirmations open tide's prompt. When your login
+keyring is unlocked by PAM at login, `tide-ssh-agent` preloads keys whose
+passphrases are saved in it (sharing GNOME Keyring's `ssh-store` entries).
+Run `tide ssh-add [KEY...]` once to load a key and save its passphrase in
+the login keyring, `tide ssh-add --list` to list saved keys, or
+`tide ssh-add --forget [KEY...]` to remove one. If `SSH_AUTH_SOCK` already
+points to another live agent (for example on a managed work machine), or
+`TIDE_SSH_AGENT=0` is set, tide stands aside and leaves `SSH_AUTH_SOCK`
+and `SSH_ASKPASS` untouched.
+
 `tide doctor` checks the running session and prints one line per
 problem, with its fix: units that aren't running, D-Bus names owned by the
 wrong process or that D-Bus could start a rival for, daemons running twice
@@ -206,7 +219,7 @@ config, Hyprland's config errors, autostart entries that run in
 tide without being on its allowlist, and a lock that couldn't work: its
 unit, `lock.qml` or PAM file missing, or the last lock failed; its
 hyprlock fallback missing or failed; and
-secret-tool or openssl missing, the keyring locked, or
+secret-tool or openssl missing, the keyring locked, no live SSH agent, or
 `tide-clipboard.service` stopped. It exits 1
 if it found a problem.
 

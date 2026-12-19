@@ -44,6 +44,7 @@ idlefallback=systemd/user/tide-idle-fallback.service
 shellfallback=systemd/user/tide-shell-fallback.service
 clipboard=systemd/user/tide-clipboard.service
 fcitx5=systemd/user/tide-fcitx5.service
+sshagent=systemd/user/tide-ssh-agent.service
 lidinhibit=systemd/user/tide-lid-inhibit.service
 kdelauncher=systemd/user/tide-kde.service
 
@@ -123,6 +124,51 @@ for w in "$wrapper" "$tidewm_wrapper"; do
         test "$(env -u QT_IM_MODULE -u XMODIFIERS TIDE_IME=0 PATH="$tmp/ime-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
     check "$name leaves them alone without fcitx5" \
         test "$(env -u QT_IM_MODULE -u XMODIFIERS PATH="$tmp/ime-bin-none" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
+done
+# The SSH agent's variables (SPEC.md §5.7): set where ssh-agent is installed,
+# unless TIDE_SSH_AGENT=0 or an external live SSH_AUTH_SOCK socket accepting
+# connections is already present; existing SSH_ASKPASS is never overwritten.
+mkdir -p "$tmp/ssh-bin" "$tmp/ssh-bin-none" "$tmp/ssh-run"
+for cmd in start-hyprland tidewm; do
+    # shellcheck disable=SC2016 # the stub expands them when it runs
+    printf '#!/bin/sh\necho "$SSH_AUTH_SOCK|$SSH_ASKPASS"\n' > "$tmp/ssh-bin/$cmd"
+done
+printf '#!/bin/sh\n' > "$tmp/ssh-bin/ssh-agent"
+printf '#!/bin/sh\n' > "$tmp/ssh-bin/tide-ssh-askpass"
+ext_sock=$tmp/ssh-run/ext.sock
+stale_sock=$tmp/ssh-run/stale.sock
+# Both ext_sock and stale_sock exist as Unix socket files on disk; the fake
+# tide-ssh-agent --live-socket reports only ext_sock as accepting connections.
+python3 -c 'import socket, sys
+for p in sys.argv[1:]:
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(p)
+    s.listen(1)
+    s.close()
+' "$ext_sock" "$stale_sock"
+cat > "$tmp/ssh-bin/tide-ssh-agent" <<FAKE
+#!/bin/sh
+test "\$1" = --live-socket && test "\$2" = "$ext_sock"
+FAKE
+chmod +x "$tmp/ssh-bin"/*
+cp "$tmp/ssh-bin/start-hyprland" "$tmp/ssh-bin/tidewm" "$tmp/ssh-bin-none/"
+for d in ssh-bin ssh-bin-none; do ln -s "$(command -v grep)" "$tmp/$d/grep"; done
+for w in "$wrapper" "$tidewm_wrapper"; do
+    name=$(basename "$w")
+    check "$name points apps at tide's ssh-agent socket and askpass" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name leaves an existing SSH_ASKPASS alone" \
+        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/custom-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/bin/custom-askpass"
+    check "$name stands aside for a live external SSH_AUTH_SOCK" \
+        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$ext_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$ext_sock|"
+    check "$name overrides a stale disconnected external SSH_AUTH_SOCK socket file" \
+        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$stale_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name overrides a missing SSH_AUTH_SOCK path" \
+        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$tmp/ssh-run/missing.sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name leaves SSH variables alone with TIDE_SSH_AGENT=0" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS TIDE_SSH_AGENT=0 XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
+    check "$name leaves SSH variables alone without ssh-agent" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin-none" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
 done
 # A Hyprland too old for tide's config isn't started: it would come up
 # with no tide keys and no bar. One new enough, or of no version the
@@ -929,7 +975,7 @@ check "and is ordered after either one's target" \
 # a unit wanted by it never starts with the session.
 for id in tide-hyprland tide-tidewm; do
     escaped=$(systemd-escape "$id" 2>/dev/null || printf '%s' "$id" | sed 's/-/\\x2d/g')
-    for unit in systemd/user/tide.service systemd/user/tide-clipboard.service systemd/user/tide-fcitx5.service; do
+    for unit in systemd/user/tide.service systemd/user/tide-clipboard.service systemd/user/tide-fcitx5.service systemd/user/tide-ssh-agent.service; do
         check "${unit##*/} is wanted by uwsm's own name for $id's target" \
             grep -qF "wayland-session@$escaped.target" "$unit"
     done
@@ -957,13 +1003,28 @@ check "apps started after it get the input method's variables" \
 check "which go once it stops" \
     has_line "$fcitx5" "ExecStopPost=systemctl --user unset-environment QT_IM_MODULE XMODIFIERS"
 check "it starts before autostarted apps" has_line "$fcitx5" "Before=xdg-desktop-autostart.target"
-check "and each autostarted app's service waits for it, not only their target" \
-    has_line "$autostart" "After=tide-fcitx5.service"
+check "and each autostarted app's service waits for it and the SSH agent, not only their target" \
+    has_line "$autostart" "After=tide-fcitx5.service tide-ssh-agent.service"
 check "it stops with the session" has_line "$fcitx5" "PartOf=graphical-session.target"
 check "it runs only in the tide sessions, not Plasma's" \
     has_line "$fcitx5" 'WantedBy=wayland-session@tide\x2dhyprland.target wayland-session@tide\x2dtidewm.target'
 check "make install installs the input method's unit" \
     grep -q 'systemd/user/tide-fcitx5.service' Makefile
+
+# --- tide-ssh-agent.service -----------------------------------------------------
+# OpenSSH ssh-agent for tide sessions (SPEC.md §5.7): skipped where ssh-agent
+# isn't installed, TIDE_SSH_AGENT=0, or an external live SSH_AUTH_SOCK exists.
+check "the SSH agent runs tide-ssh-agent" has_line "$sshagent" "ExecStart=tide-ssh-agent"
+check "it checks preconditions before starting" has_line "$sshagent" "ExecCondition=tide-ssh-agent --check"
+check "TIDE_SSH_AGENT=0 turns it off" has_line "$sshagent" "ConditionEnvironment=!TIDE_SSH_AGENT=0"
+check "it notifies readiness once the socket is live and keys preloaded" has_line "$sshagent" "Type=notify"
+check "its socket and files are private" has_line "$sshagent" "UMask=0077"
+check "it starts before autostarted apps" has_line "$sshagent" "Before=xdg-desktop-autostart.target"
+check "it stops with the session" has_line "$sshagent" "PartOf=graphical-session.target"
+check "it runs only in the tide sessions, not Plasma's" \
+    has_line "$sshagent" 'WantedBy=wayland-session@tide\x2dhyprland.target wayland-session@tide\x2dtidewm.target'
+check "make install installs the SSH agent's unit" \
+    grep -q 'systemd/user/tide-ssh-agent.service' Makefile
 
 # --- tide-lid-inhibit.service -------------------------------------------------
 # The Power page's Lock and Do nothing (SPEC.md §16): logind's lid switch
@@ -998,7 +1059,7 @@ check "make install installs it" grep -q 'systemd/user/tide-kde.service' Makefil
 # of tide's units has anything to tidy up, so each is killed after a few
 # seconds rather than systemd's 90, and a login straight after a logout
 # finds the target gone.
-for u in "$unit" "$lock" "$lockfallback" "$idlefallback" "$shellfallback" "$clipboard" "$fcitx5" "$lidinhibit" "$dropin"; do
+for u in "$unit" "$lock" "$lockfallback" "$idlefallback" "$shellfallback" "$clipboard" "$fcitx5" "$sshagent" "$lidinhibit" "$dropin"; do
     stop=$(section_value "$u" Service TimeoutStopSec)
     check "$u is given a stop timeout" test -n "$stop"
     check "$u is killed within 10 s of a stop, so a logout isn't held up" test "${stop:-99}" -le 10
@@ -1037,7 +1098,9 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     sed "s|^ExecStart=wl-paste .*\$|ExecStart=$tmp/stub|" "$clipboard" > "$tmp/units/tide-clipboard.service"
     sed "s|^ExecStart=qs .*\$|ExecStart=$tmp/stub|" "$kdelauncher" > "$tmp/units/tide-kde.service"
     sed "s|^ExecStart=fcitx5 .*\$|ExecStart=$tmp/stub|" "$fcitx5" > "$tmp/units/tide-fcitx5.service"
-    for u in tide.service tide-lock.service tide-lock-fallback.service tide-shell-fallback.service tide-clipboard.service tide-kde.service tide-fcitx5.service hypridle.service "$agent_unit"; do
+    sed -e "s|^ExecCondition=tide-ssh-agent --check\$|ExecCondition=$tmp/stub|" \
+        -e "s|^ExecStart=tide-ssh-agent\$|ExecStart=$tmp/stub|" "$sshagent" > "$tmp/units/tide-ssh-agent.service"
+    for u in tide.service tide-lock.service tide-lock-fallback.service tide-shell-fallback.service tide-clipboard.service tide-kde.service tide-fcitx5.service tide-ssh-agent.service hypridle.service "$agent_unit"; do
         out=$(cd "$tmp/units" && XDG_RUNTIME_DIR="$tmp/run" \
             systemd-analyze verify --user --man=no "$u" 2>&1)
         status=$?
@@ -1115,12 +1178,15 @@ if make -s install HOME="$home" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go 
              .config/hypr/tide/focus.lua \
              .config/hypr/tide/pinned.lua \
              .config/systemd/user/tide.service \
+             .config/systemd/user/tide-ssh-agent.service \
              .config/systemd/user/tide-lock.service \
              .config/systemd/user/tide-lock-fallback.service \
              .config/systemd/user/tide-shell-fallback.service \
              .config/quickshell/tide/lock.qml \
              .config/quickshell/tide/LockSurface.qml \
              .config/quickshell/tide/LockFace.qml \
+             .config/quickshell/tide/SshPrompt.qml \
+             .config/quickshell/tide/lib/sshprompt.mjs \
              .config/quickshell/tide/greeter.qml \
              .config/quickshell/tide/lib/greeter.mjs \
              .config/quickshell/tide/lib/lock.mjs \
@@ -1187,6 +1253,10 @@ if make -s install-session DESTDIR="$tmp/root" PREFIX=/usr >"$tmp/session.log" 2
         test -x "$tmp/root/usr/bin/tide-tabs"
     check "make install-session installs tide-pick, the wallpaper's file chooser" \
         test -x "$tmp/root/usr/bin/tide-pick"
+    check "make install-session installs tide-ssh-agent" \
+        test -x "$tmp/root/usr/bin/tide-ssh-agent"
+    check "make install-session installs tide-ssh-askpass" \
+        test -x "$tmp/root/usr/bin/tide-ssh-askpass"
     check "make install-session installs the unit's shell" \
         test -x "$tmp/root/usr/bin/tide-shell"
     check "make install-session installs what the lock's unit runs" \

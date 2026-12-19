@@ -306,6 +306,28 @@ case $locked in
         ;;
 esac
 
+# The SSH agent (§5.7): plain OpenSSH ssh-agent via tide-ssh-agent.service,
+# standing aside when TIDE_SSH_AGENT=0 or an external live SSH_AUTH_SOCK is
+# already set (e.g. on a managed work machine).
+if test "${TIDE_SSH_AGENT:-}" != 0 && command -v "${TIDE_SSH_AGENT_BIN:-ssh-agent}" >/dev/null 2>&1; then
+    ssh_sock_live=no
+    if test -n "${SSH_AUTH_SOCK:-}" && test -S "$SSH_AUTH_SOCK"; then
+        if command -v "${TIDE_SSH_AGENT_HELPER:-tide-ssh-agent}" >/dev/null 2>&1; then
+            "${TIDE_SSH_AGENT_HELPER:-tide-ssh-agent}" --live-socket "$SSH_AUTH_SOCK" >/dev/null 2>&1 && ssh_sock_live=yes
+        else
+            ssh_sock_live=yes
+        fi
+    fi
+    if test "$ssh_sock_live" = no; then
+        state=$(systemctl --user is-active tide-ssh-agent.service 2>&1)
+        if test "$state" != active; then
+            problem "SSH_AUTH_SOCK isn't set to a live agent and tide-ssh-agent.service is ${state:-not active}: \`systemctl --user enable --now tide-ssh-agent.service\`, and \`journalctl --user -u tide-ssh-agent.service\` if it doesn't stay up"
+        else
+            problem "tide-ssh-agent.service is active, but SSH_AUTH_SOCK (${SSH_AUTH_SOCK:-unset}) isn't a live socket: log out and back in so the session inherits it"
+        fi
+    fi
+fi
+
 # Quickshell. tide-shell runs waybar when qs is too old for tide's shell,
 # and tide-lock leaves the lock to hyprlock. Without qs, waybar is M2's bar and no
 # problem. 0.3.0 added IdleInhibitor, IdleMonitor and

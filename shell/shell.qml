@@ -71,6 +71,9 @@ ShellRoot {
     // The network prompt (see AgentData.qml), which does the same.
     AgentPrompt {}
 
+    // The SSH askpass prompt (§5.7), which does the same.
+    SshPrompt {}
+
     // The clipboard and characters picker on Super+V, which does the same.
     PickerWindow {}
 

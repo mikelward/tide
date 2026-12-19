@@ -340,6 +340,7 @@ usage() {
     echo "       $prog caps-lock" >&2
     echo "       $prog clipboard store | list | copy ID | put TEXT | delete ID | wipe" >&2
     echo "       $prog fill list | type snippet NAME | type login ID FIELD | unlock" >&2
+    echo "       $prog ssh-add [--forget | --list] [KEY...]" >&2
     echo "       $prog doctor" >&2
     echo "       $prog report-bug [--kde]" >&2
     exit 2
@@ -1856,6 +1857,25 @@ caps_lock() {
     test -z "$state" || printf '%s\n' "$state"
 }
 
+ssh_add() {
+    askpass=$(dirname "$0")/tide-ssh-askpass
+    if ! test -x "$askpass"; then
+        askpass=$(command -v tide-ssh-askpass 2>/dev/null) || {
+            echo "$prog ssh-add: tide-ssh-askpass isn't installed; run tide's make install-session" >&2
+            exit 1
+        }
+    fi
+    case "${1:-}" in
+        --forget | --list | -h | --help) exec "$askpass" "$@" ;;
+        --) shift; exec "$askpass" --save "$@" ;;
+        -*)
+            echo "$prog ssh-add: unknown option $1" >&2
+            exit 2
+            ;;
+        *) exec "$askpass" --save "$@" ;;
+    esac
+}
+
 case "${1:-}" in
     launch) shift; launch "$@" ;;
     app-classes) shift; app_classes "$@" ;;
@@ -1879,6 +1899,7 @@ case "${1:-}" in
     prompt-focus) shift; prompt_focus "$@" ;;
     keyboards) shift; keyboards "$@" ;;
     caps-lock) shift; caps_lock "$@" ;;
+    ssh-add) shift; ssh_add "$@" ;;
     # Installed beside this script.
     doctor) shift; exec sh "$(dirname "$0")/tide-doctor" "$@" ;;
     clipboard) shift; exec sh "$(dirname "$0")/tide-clipboard" "$@" ;;

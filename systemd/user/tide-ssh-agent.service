@@ -1,0 +1,37 @@
+# OpenSSH ssh-agent for tide sessions (SPEC.md §5.7): listens on
+# $XDG_RUNTIME_DIR/tide/ssh-agent.sock, preloads keys whose passphrases are
+# saved in the PAM-unlocked login keyring, and stands aside when an external
+# live SSH_AUTH_SOCK is already set or TIDE_SSH_AGENT=0.
+[Unit]
+Description=tide SSH agent
+Documentation=https://github.com/mikelward/tide
+# Scoped to the tide session. Plasma reaches graphical-session.target too,
+# and runs its own SSH agent, so this is never WantedBy= that.
+PartOf=graphical-session.target
+After=wayland-session@tide\x2dhyprland.target wayland-session@tide\x2dtidewm.target graphical-session.target
+# Before autostarted apps, so they inherit SSH_AUTH_SOCK and preloaded keys:
+# the target here, and each app's service through tide-autostart.conf's After=.
+Before=xdg-desktop-autostart.target
+# TIDE_SSH_AGENT=0 in the session's environment turns it off.
+ConditionEnvironment=!TIDE_SSH_AGENT=0
+
+[Service]
+# Ready once ssh-agent has bound its socket, exported SSH_AUTH_SOCK and
+# finished non-interactive keyring preload.
+Type=notify
+NotifyAccess=all
+# Skipped, not failed, where ssh-agent isn't installed or an external live
+# SSH_AUTH_SOCK is already present.
+ExecCondition=tide-ssh-agent --check
+ExecStart=tide-ssh-agent
+UMask=0077
+Restart=on-failure
+RestartSec=1
+# As tide.service: graphical-session.target stays active until this has
+# stopped, and the next login waits on that, so it gets 5 s, not 90.
+TimeoutStopSec=5
+Slice=session-graphical.slice
+
+[Install]
+# Either tide session: Hyprland's, or tidewm's/tidesway's (SPEC.md §5.3).
+WantedBy=wayland-session@tide\x2dhyprland.target wayland-session@tide\x2dtidewm.target

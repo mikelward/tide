@@ -1687,6 +1687,34 @@ check "and says why" contains "$(cat "$tmp/err")" "tide reload: not in a tide se
 run "$qs" reload now
 check "reload takes no arguments" test $? -eq 2
 
+# ssh-add: delegates to tide-ssh-askpass beside tide or on PATH (SPEC.md §5.7).
+cat > "$fake/tide-ssh-askpass" <<'FAKE'
+#!/bin/sh
+printf "tide-ssh-askpass %s\n" "$*" >> "$FAKE_LOG"
+FAKE
+chmod +x "$fake/tide-ssh-askpass"
+run "$qs" ssh-add
+check "ssh-add defaults to --save" test "$?:$(cat "$log")" = "0:tide-ssh-askpass --save"
+run "$qs" ssh-add /home/user/.ssh/id_ed25519
+check "ssh-add passes key paths to --save" \
+    test "$?:$(cat "$log")" = "0:tide-ssh-askpass --save /home/user/.ssh/id_ed25519"
+run "$qs" ssh-add --forget /home/user/.ssh/id_ed25519
+check "ssh-add --forget forwards to tide-ssh-askpass" \
+    test "$?:$(cat "$log")" = "0:tide-ssh-askpass --forget /home/user/.ssh/id_ed25519"
+run "$qs" ssh-add --list
+check "ssh-add --list forwards to tide-ssh-askpass" \
+    test "$?:$(cat "$log")" = "0:tide-ssh-askpass --list"
+run "$qs" ssh-add -- -weird
+check "ssh-add -- passes a dash-prefixed path to --save" \
+    test "$?:$(cat "$log")" = "0:tide-ssh-askpass --save -weird"
+run "$qs" ssh-add --bogus
+check "ssh-add refuses an unknown option" test "$?:$(cat "$log")" = "2:"
+check "and says which option" contains "$(cat "$tmp/err")" "unknown option --bogus"
+rm "$fake/tide-ssh-askpass"
+run PATH="$fake:/usr/bin:/bin" "$qs" ssh-add --list
+check "ssh-add exits 1 when tide-ssh-askpass isn't installed" test $? -eq 1
+check "and says how to install it" contains "$(cat "$tmp/err")" "tide-ssh-askpass isn't installed"
+
 if command -v shellcheck >/dev/null 2>&1; then
     check "shellcheck passes" shellcheck -s sh "$qs" bin/tide_test.sh
 fi

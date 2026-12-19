@@ -54,8 +54,8 @@ log() {
 # the ones in systemd/user, and the fallback bar tide-shell-fallback runs.
 units="tide.service tide-shell-fallback.service tide-bar-fallback.service
     tide-lock.service tide-lock-fallback.service tide-idle-fallback.service
-    tide-clipboard.service tide-fcitx5.service tide-lid-inhibit.service
-    hypridle.service"
+    tide-clipboard.service tide-fcitx5.service tide-ssh-agent.service
+    tide-lid-inhibit.service hypridle.service"
 
 # forget_failures: clears the failed state and the start limit's count of
 # each unit, so this login starts them afresh. It never stops the login:

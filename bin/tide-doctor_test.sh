@@ -409,16 +409,26 @@ bus_conf() {
     } > "$tmp/datadir/dbus-1/session.conf"
 }
 
+# A Unix socket standing in for ssh-agent's socket in healthy runs, with a
+# fake tide-ssh-agent --live-socket that treats only $ssh_sock as live.
+ssh_sock=$tmp/ssh-agent.sock
+python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); s.close()' "$ssh_sock"
+cat > "$fake/tide-ssh-agent" <<FAKE
+#!/bin/sh
+test "\$1" = --live-socket && test "\$2" = "$ssh_sock"
+FAKE
+chmod +x "$fake/tide-ssh-agent"
+
 # run ENV...: runs the doctor in a tide session unless ENV says
 # otherwise, with the given fakes' answers. Any command that's there, sh,
-# stands in for secret-tool, openssl, tide-lock and hyprlock.
+# stands in for secret-tool, openssl, tide-lock, hyprlock and ssh-agent.
 run() {
     env PATH="$fake:$tmp/qs-bin:$PATH" FAKE_OWNED="$tmp/owned" FAKE_TMP="$tmp" \
         XDG_CURRENT_DESKTOP=tide:Hyprland XDG_CONFIG_HOME="$tmp/config" TIDE_PROC="$tmp/proc" HOME="$tmp/home" \
         XDG_CONFIG_DIRS="$tmp/etc" XDG_DATA_HOME="$tmp/no-data-home" XDG_DATA_DIRS="$tmp/share" \
         XDG_RUNTIME_DIR="$tmp/runtime" TIDE_DATADIR="$tmp/datadir" TIDE_SYSCONFDIR="$tmp/sysconf" TIDE_SYSFS="$tmp/sys" \
         FAKE_PROCS="hypridle swaync waybar hyprpolkitagent nm-applet" FAKE_PID_hypridle=101 TIDE_SECRET_TOOL=sh TIDE_OPENSSL=sh \
-        TIDE_LOCK_PROGRAM=sh TIDE_HYPRLOCK=sh \
+        TIDE_LOCK_PROGRAM=sh TIDE_HYPRLOCK=sh SSH_AUTH_SOCK="$ssh_sock" TIDE_SSH_AGENT_BIN=sh \
         "$@" sh "$doctor" > "$tmp/out" 2> "$tmp/err"
     status=$?
     out=$(cat "$tmp/out")
@@ -1557,6 +1567,28 @@ run PATH="$mktemp_dir:$fake:$tmp/qs-bin:$PATH"
 check "agent_err mktemp failure exits 1, not 2" test "$status" -eq 1
 check "and reports the temp file failure" contains "$(cat "$tmp/err")" "couldn't create a temporary file"
 rm -f "$tmp/mktemp-once"
+
+# SSH agent (§5.7): passes with any live SSH_AUTH_SOCK (tide's or external),
+# with TIDE_SSH_AGENT=0, or without ssh-agent; reports inactive unit or
+# missing/stale socket otherwise.
+healthy
+stale_ssh_sock=$tmp/stale-agent.sock
+python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); s.close()' "$stale_ssh_sock"
+run SSH_AUTH_SOCK="$ssh_sock" FAKE_INACTIVE="tide-ssh-agent.service=inactive"
+check "an external live SSH_AUTH_SOCK passes even when tide-ssh-agent.service is inactive" test "$status" -eq 0
+run SSH_AUTH_SOCK="$stale_ssh_sock" FAKE_INACTIVE="tide-ssh-agent.service=inactive"
+check "a stale disconnected SSH_AUTH_SOCK socket file is reported as a problem" test "$status" -eq 1
+check "and says how to enable tide-ssh-agent.service" contains "$out" "SSH_AUTH_SOCK isn't set to a live agent and tide-ssh-agent.service is inactive"
+run SSH_AUTH_SOCK="" FAKE_INACTIVE="tide-ssh-agent.service=inactive"
+check "unset SSH_AUTH_SOCK with inactive tide-ssh-agent.service is a problem" test "$status" -eq 1
+check "and says how to enable it" contains "$out" "SSH_AUTH_SOCK isn't set to a live agent and tide-ssh-agent.service is inactive"
+run SSH_AUTH_SOCK="$tmp/missing-agent.sock"
+check "stale SSH_AUTH_SOCK with active tide-ssh-agent.service is a problem" test "$status" -eq 1
+check "and advises logging out and back in" contains "$out" "tide-ssh-agent.service is active, but SSH_AUTH_SOCK"
+run SSH_AUTH_SOCK="" TIDE_SSH_AGENT=0 FAKE_INACTIVE="tide-ssh-agent.service=inactive"
+check "TIDE_SSH_AGENT=0 skips the SSH agent check" test "$status" -eq 0
+run SSH_AUTH_SOCK="" TIDE_SSH_AGENT_BIN=no-such-ssh-agent FAKE_INACTIVE="tide-ssh-agent.service=inactive"
+check "missing ssh-agent binary skips the SSH agent check" test "$status" -eq 0
 
 if command -v shellcheck >/dev/null 2>&1; then
     check "shellcheck passes" shellcheck -s sh "$doctor" bin/tide-doctor_test.sh

@@ -17,9 +17,9 @@
 #   make test-selftest    the integration test's self-tests,
 #                         shell/integration_test_test.sh, about a minute and a
 #                         half on four CPUs (CI's selftest job)
-#   make build            build tide-grant, tide-tz, tide-greetd, tide-agent and
-#                         tide-tabs
-#                         (needs Go)
+#   make build            build tide-grant, tide-msg, tide-tz, tide-greetd,
+#                         tide-agent, tide-tabs, tide-pick, tide-kwin-paste,
+#                         tide-ssh-agent and tide-ssh-askpass (needs Go)
 #                         into build/
 #   make install          build, then install the per-user parts: the
 #                         Hyprland layout and focus guard, the Quickshell
@@ -185,7 +185,7 @@ test-fast: test-lua
 	$(QMLLINT) $(filter-out %_test.mjs,$(wildcard shell/lib/*.mjs))
 	@test -n "$(QMLCACHEGEN)" || { echo "make test: no qmlcachegen; install qt6-declarative-dev-tools" >&2; exit 1; }
 	sh shell/compile_test.sh "$(QMLCACHEGEN)"
-	$(NODE) --import ./shell/lib/qtjs_env_test.mjs --test shell/lib/clocks_test.mjs shell/lib/workspaces_test.mjs shell/lib/span_test.mjs shell/lib/minimized_test.mjs shell/lib/reopened_test.mjs shell/lib/mute_test.mjs shell/lib/workspacenames_test.mjs shell/lib/switcher_test.mjs shell/lib/tabs_test.mjs shell/lib/tzdata_test.mjs shell/lib/layouts_test.mjs shell/lib/appearance_test.mjs shell/lib/status_test.mjs shell/lib/peripherals_test.mjs shell/lib/dst_test.mjs shell/lib/popover_test.mjs shell/lib/session_test.mjs shell/lib/audio_test.mjs shell/lib/bluetooth_test.mjs shell/lib/launch_test.mjs shell/lib/dispatch_test.mjs shell/lib/osd_test.mjs shell/lib/network_test.mjs shell/lib/notifications_test.mjs shell/lib/tray_test.mjs shell/lib/settings_test.mjs shell/lib/settingssearch_test.mjs shell/lib/steps_test.mjs shell/lib/idle_test.mjs shell/lib/writes_test.mjs shell/lib/input_test.mjs shell/lib/keys_test.mjs shell/lib/keymaps_test.mjs shell/lib/outputs_test.mjs shell/lib/title_test.mjs shell/lib/history_test.mjs shell/lib/share_test.mjs shell/lib/sysmon_test.mjs shell/lib/keepawake_test.mjs shell/lib/wallclock_test.mjs shell/lib/presenter_test.mjs shell/lib/icons_test.mjs shell/lib/report_test.mjs shell/lib/vpn_test.mjs shell/lib/mic_test.mjs shell/lib/fuzzy_test.mjs shell/lib/frecency_test.mjs shell/lib/launcher_test.mjs shell/lib/lock_test.mjs shell/lib/greeter_test.mjs shell/lib/splash_test.mjs shell/lib/greetd_test.mjs shell/lib/unplug_test.mjs shell/lib/polkit_test.mjs shell/lib/agent_test.mjs shell/lib/sharepicker_test.mjs shell/lib/picker_test.mjs shell/lib/startup_test.mjs shell/lib/barclick_test.mjs shell/lib/barhit_test.mjs shell/lib/barsettings_test.mjs shell/lib/baricons_test.mjs shell/lib/barlayout_test.mjs shell/lib/barside_test.mjs shell/lib/dnd_test.mjs shell/lib/clipboard_test.mjs shell/lib/power_test.mjs shell/lib/workspacepage_test.mjs shell/lib/floating_test.mjs shell/lib/unicode_test.mjs shell/lib/popups_test.mjs shell/lib/persist_test.mjs shell/lib/compositor_test.mjs shell/lib/tidewm_test.mjs shell/lib/configerrors_test.mjs shell/lib/kwin_test.mjs shell/lib/kdeborders_test.mjs shell/lib/workspacekeys_test.mjs shell/lib/overview_test.mjs shell/lib/cities_test.mjs shell/lib/why_test.mjs shell/lib/tipsize_test.mjs
+	$(NODE) --import ./shell/lib/qtjs_env_test.mjs --test shell/lib/clocks_test.mjs shell/lib/workspaces_test.mjs shell/lib/span_test.mjs shell/lib/minimized_test.mjs shell/lib/reopened_test.mjs shell/lib/mute_test.mjs shell/lib/workspacenames_test.mjs shell/lib/switcher_test.mjs shell/lib/tabs_test.mjs shell/lib/tzdata_test.mjs shell/lib/layouts_test.mjs shell/lib/appearance_test.mjs shell/lib/status_test.mjs shell/lib/peripherals_test.mjs shell/lib/dst_test.mjs shell/lib/popover_test.mjs shell/lib/session_test.mjs shell/lib/audio_test.mjs shell/lib/bluetooth_test.mjs shell/lib/launch_test.mjs shell/lib/dispatch_test.mjs shell/lib/osd_test.mjs shell/lib/network_test.mjs shell/lib/notifications_test.mjs shell/lib/tray_test.mjs shell/lib/settings_test.mjs shell/lib/settingssearch_test.mjs shell/lib/steps_test.mjs shell/lib/idle_test.mjs shell/lib/writes_test.mjs shell/lib/input_test.mjs shell/lib/keys_test.mjs shell/lib/keymaps_test.mjs shell/lib/outputs_test.mjs shell/lib/title_test.mjs shell/lib/history_test.mjs shell/lib/share_test.mjs shell/lib/sysmon_test.mjs shell/lib/keepawake_test.mjs shell/lib/wallclock_test.mjs shell/lib/presenter_test.mjs shell/lib/icons_test.mjs shell/lib/report_test.mjs shell/lib/vpn_test.mjs shell/lib/mic_test.mjs shell/lib/fuzzy_test.mjs shell/lib/frecency_test.mjs shell/lib/launcher_test.mjs shell/lib/lock_test.mjs shell/lib/greeter_test.mjs shell/lib/splash_test.mjs shell/lib/greetd_test.mjs shell/lib/unplug_test.mjs shell/lib/polkit_test.mjs shell/lib/agent_test.mjs shell/lib/sshprompt_test.mjs shell/lib/sharepicker_test.mjs shell/lib/picker_test.mjs shell/lib/startup_test.mjs shell/lib/barclick_test.mjs shell/lib/barhit_test.mjs shell/lib/barsettings_test.mjs shell/lib/baricons_test.mjs shell/lib/barlayout_test.mjs shell/lib/barside_test.mjs shell/lib/dnd_test.mjs shell/lib/clipboard_test.mjs shell/lib/power_test.mjs shell/lib/workspacepage_test.mjs shell/lib/floating_test.mjs shell/lib/unicode_test.mjs shell/lib/popups_test.mjs shell/lib/persist_test.mjs shell/lib/compositor_test.mjs shell/lib/tidewm_test.mjs shell/lib/configerrors_test.mjs shell/lib/kwin_test.mjs shell/lib/kdeborders_test.mjs shell/lib/workspacekeys_test.mjs shell/lib/overview_test.mjs shell/lib/cities_test.mjs shell/lib/why_test.mjs shell/lib/tipsize_test.mjs
 # theme/ is build-time Node, not loaded by the shell, so runs unguarded.
 	$(NODE) --test theme/palette_test.mjs
 	$(NODE) --test connector/bridge_test.js
@@ -234,10 +234,12 @@ cities:
 	$(NODE) shell/cities/generate.mjs build/geonames/cities5000.txt build/geonames/admin1CodesASCII.txt build/geonames/countryInfo.txt > shell/cities/cities.tsv.tmp || { rm -f shell/cities/cities.tsv.tmp; exit 1; }
 	mv shell/cities/cities.tsv.tmp shell/cities/cities.tsv
 
-build: build/tide-grant build/tide-msg build/tide-tz build/tide-greetd build/tide-agent build/tide-tabs build/tide-pick build/tide-kwin-paste
+build: build/tide-grant build/tide-msg build/tide-tz build/tide-greetd build/tide-agent build/tide-tabs build/tide-pick build/tide-kwin-paste build/tide-ssh-agent build/tide-ssh-askpass
 
 # The sway IPC client tide-grant and tide-msg share, for tidewm.
 SWAYIPC = $(wildcard internal/swayipc/*.go)
+# The Secret Service keyring and prompt helpers tide-ssh-agent and tide-ssh-askpass share.
+SSHKEYRING = $(wildcard internal/sshkeyring/*.go)
 
 build/tide-grant: go.mod go.sum $(wildcard cmd/tide-grant/*.go) $(SWAYIPC)
 	$(GO) build -o $@ ./cmd/tide-grant
@@ -262,6 +264,12 @@ build/tide-pick: go.mod go.sum $(wildcard cmd/tide-pick/*.go)
 
 build/tide-kwin-paste: go.mod $(wildcard cmd/tide-kwin-paste/*.go)
 	$(GO) build -o $@ ./cmd/tide-kwin-paste
+
+build/tide-ssh-agent: go.mod go.sum $(wildcard cmd/tide-ssh-agent/*.go) $(SSHKEYRING)
+	$(GO) build -o $@ ./cmd/tide-ssh-agent
+
+build/tide-ssh-askpass: go.mod go.sum $(wildcard cmd/tide-ssh-askpass/*.go) $(SSHKEYRING)
+	$(GO) build -o $@ ./cmd/tide-ssh-askpass
 
 # Copies only. Enabling tide.service, which hangs it off the tide
 # session's target, is the installer's job (install/tide-setup).
@@ -289,7 +297,7 @@ install: build install-shell
 	install -m 644 tidewm/tide.conf tidewm/session.conf "$(TIDEWM_DIR)/"
 	install -m 644 tidewm/tidesway.conf "$(TIDEWM_DIR)/tidesway.d/tide.conf"
 	install -d "$(SYSTEMD_USER_DIR)/hypridle.service.d" "$(SYSTEMD_USER_DIR)/hyprpolkitagent.service.d" "$(SYSTEMD_USER_DIR)/app-.service.d"
-	install -m 644 systemd/user/tide.service systemd/user/tide-lock.service systemd/user/tide-lock-fallback.service systemd/user/tide-idle-fallback.service systemd/user/tide-shell-fallback.service systemd/user/tide-clipboard.service systemd/user/tide-fcitx5.service systemd/user/tide-lid-inhibit.service systemd/user/tide-kde.service "$(SYSTEMD_USER_DIR)/"
+	install -m 644 systemd/user/tide.service systemd/user/tide-lock.service systemd/user/tide-lock-fallback.service systemd/user/tide-idle-fallback.service systemd/user/tide-shell-fallback.service systemd/user/tide-clipboard.service systemd/user/tide-fcitx5.service systemd/user/tide-ssh-agent.service systemd/user/tide-lid-inhibit.service systemd/user/tide-kde.service "$(SYSTEMD_USER_DIR)/"
 	install -m 644 systemd/user/hypridle.service.d/tide.conf "$(SYSTEMD_USER_DIR)/hypridle.service.d/"
 	install -m 644 systemd/user/hyprpolkitagent.service.d/tide.conf "$(SYSTEMD_USER_DIR)/hyprpolkitagent.service.d/"
 	install -m 644 systemd/user/app-.service.d/tide-autostart.conf "$(SYSTEMD_USER_DIR)/app-.service.d/"
@@ -337,11 +345,11 @@ install-shell:
 # Root has no Go module cache to build with, so install-session only copies
 # the Go commands that `make build` (or `make install`) left in build/.
 install-session:
-	@for cmd in tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste; do \
+	@for cmd in tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste tide-ssh-agent tide-ssh-askpass; do \
 		test -x build/$$cmd || { echo "make install-session: no build/$$cmd; run make build first, as yourself" >&2; exit 1; }; \
 	done
 	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/wayland-sessions"
-	install -m 755 bin/tide bin/tide-session bin/tide-clipboard bin/tide-fill bin/tide-doctor bin/tide-report-bug bin/tide-greeter bin/tide-hyprland bin/tide-tidewm bin/tide-lock bin/tide-share-picker bin/tide-shell bin/tide-shell-fallback bin/tide-waybar bin/tide-sysmon build/tide-grant build/tide-msg build/tide-tz build/tide-greetd build/tide-agent build/tide-tabs build/tide-pick build/tide-kwin-paste "$(DESTDIR)$(PREFIX)/bin/"
+	install -m 755 bin/tide bin/tide-session bin/tide-clipboard bin/tide-fill bin/tide-doctor bin/tide-report-bug bin/tide-greeter bin/tide-hyprland bin/tide-tidewm bin/tide-lock bin/tide-share-picker bin/tide-shell bin/tide-shell-fallback bin/tide-waybar bin/tide-sysmon build/tide-grant build/tide-msg build/tide-tz build/tide-greetd build/tide-agent build/tide-tabs build/tide-pick build/tide-kwin-paste build/tide-ssh-agent build/tide-ssh-askpass "$(DESTDIR)$(PREFIX)/bin/"
 	$(if $(strip $(SESSIONS)),install -m 644 $(SESSIONS:%=session/%.desktop) "$(DESTDIR)$(PREFIX)/share/wayland-sessions/")
 	@# KWin lets a program use its fake-input (KDE's Win+V paste) only if
 	@# a desktop entry whose Exec is that program's path lists it in
@@ -414,7 +422,7 @@ install-splash:
 RELEASE_MINOR = 0
 # GNU's sha256sum, or macOS's shasum, which writes and checks the same lines.
 SHA256SUM ?= $(shell command -v sha256sum 2>/dev/null || echo shasum -a 256)
-GO_COMMANDS = tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste
+GO_COMMANDS = tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste tide-ssh-agent tide-ssh-askpass
 release-tag: unshallow-check
 	@echo v0.$(RELEASE_MINOR).`git rev-list --count HEAD`
 

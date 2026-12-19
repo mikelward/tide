@@ -456,6 +456,7 @@ it.
 | Network, Bluetooth | NetworkManager, BlueZ (system) | system units | tray applets |
 | Network passwords (NetworkManager's secret agent), and Bluetooth pairing (BlueZ's agent) | `tide-agent`, asking through the shell (§5.6) | the shell, unless `TIDE_AGENT=0` | nm-applet skipped by autostart while the shell's agent runs, and stood aside for when it runs anyway |
 | Secrets | gnome-keyring, unlocked by PAM at login | greetd PAM + `gnome-keyring-daemon.socket` | KWallet in this session |
+| SSH agent | OpenSSH `ssh-agent`, with `tide-ssh-askpass` and keyring preload (§5.7) | `tide-ssh-agent.service`, unless `TIDE_SSH_AGENT=0` or another live `SSH_AUTH_SOCK` exists | stands aside for existing corporate or custom agents; never started in Plasma |
 | Lid, power button | logind's defaults (`HandleLidSwitch=suspend`, `HandleLidSwitchDocked=ignore`), plus a Hyprland `bindl` pair on the lid switch: closing it with an external monitor attached disables the internal panel, and opening it re-enables the panel with its configured mode and returns the panel's workspaces to it | logind / Hyprland | `lid.sh`'s own suspend logic, and the `HandleLidSwitch=ignore` drop-in the old `setup-hypr` installed |
 | "Show in folder" (`org.freedesktop.FileManager1`), planned (§16.2) | Nautilus | D-Bus activation via tide's user-level service file → `tide-filemanager.service`, whose launcher picks Dolphin under Plasma and which stops with the session | the arbitrary pick between Dolphin's and Nautilus's system activation files. *Today:* tide installs neither file nor unit, so the bus still picks one of those |
 | Terminal for `Terminal=true` apps | kitty, via `xdg-terminal-exec` | on demand | GLib's fallback list (Konsole) |
@@ -1148,6 +1149,9 @@ flowchart TD
     leaves it locked when the login manager's PAM stack lacks
     `pam_gnome_keyring`, or the keyring's password isn't the login
     password, and every app that keeps a secret then asks again (§11).
+  - the SSH agent (§5.7): `SSH_AUTH_SOCK` points to a live socket (tide's
+    or an external one), unless `TIDE_SSH_AGENT=0` or `ssh-agent` isn't
+    installed; otherwise names `tide-ssh-agent.service`'s state and fix.
 
   It prints one line per problem, with the fix. Each feature that leans on
   something outside tide adds its check here, by principle 6 (§1).
@@ -1524,6 +1528,128 @@ gains no pairing of its own: *pair* still opens blueman-manager.
 
 Neither NetworkManager nor BlueZ runs in CI, so CI tests every step
 against stand-ins only.
+
+### 5.7 SSH agent
+
+tide runs plain OpenSSH `ssh-agent` in tide sessions, with login-password
+unlock through the existing PAM-unlocked `gnome-keyring` (§11). Plain
+OpenSSH `ssh-agent` — rather than `gcr-ssh-agent` — keeps full support
+for FIDO2/security keys (`-sk`), `ssh-add -c` confirmation, PKCS#11,
+key constraints and new OpenSSH key formats as OpenSSH ships them.
+
+**Unit and environment.**
+
+- `tide-ssh-agent.service` (`Type=notify`, `UMask=0077`, `TimeoutStopSec=5`)
+  runs `tide-ssh-agent`, wanted only by tide's session targets
+  (`wayland-session@tide\x2dhyprland.target` and
+  `wayland-session@tide\x2dtidewm.target`), `PartOf=graphical-session.target`,
+  and ordered `Before=xdg-desktop-autostart.target` (and in
+  `app-.service.d/tide-autostart.conf`'s `After=`). It never starts in
+  KDE Plasma.
+- `tide-ssh-agent` spawns `ssh-agent -D -a $XDG_RUNTIME_DIR/tide/ssh-agent.sock`
+  with `SSH_ASKPASS` set (defaulting to `tide-ssh-askpass` if unset) and
+  `SSH_ASKPASS_REQUIRE=force` (if unset) so `ssh-add -c` confirmations
+  reach tide's prompt even in Wayland-only sessions without `DISPLAY`. It
+  waits for `ssh-agent -D`'s first stdout line (printed after `bind()`
+  and `listen()`), publishes `SSH_AUTH_SOCK` (and `SSH_ASKPASS` if unset)
+  to `systemctl --user`, preloads saved keys from the unlocked login
+  keyring, and sends `READY=1` to `$NOTIFY_SOCKET`. On stop, it unsets
+  those variables only if they still hold tide's values and removes its
+  socket.
+- Both compositor wrappers (`bin/tide-hyprland`, `bin/tide-tidewm`) export
+  `SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/tide/ssh-agent.sock` and, when unset,
+  `SSH_ASKPASS=tide-ssh-askpass` under the same conditions, so apps
+  launched via `uwsm app` (which keeps its caller's environment) inherit
+  them even before `tide-ssh-agent.service` finishes starting.
+- `install/tide-setup` enables `tide-ssh-agent.service` with `reenable`,
+  and never restarts it mid-session so loaded keys stay in memory.
+
+**Standing aside.**
+
+- If `TIDE_SSH_AGENT=0` is set, `ssh-agent` isn't installed, or
+  `SSH_AUTH_SOCK` already points to another live Unix socket accepting
+  connections (`tide-ssh-agent --live-socket`, not a stale socket file
+  left behind by a crashed agent) other than
+  `$XDG_RUNTIME_DIR/tide/ssh-agent.sock`, both compositor wrappers and
+  `tide-ssh-agent --check` (`ExecCondition=`) stand aside and leave
+  `SSH_AUTH_SOCK` and `SSH_ASKPASS` untouched. Managed work machines
+  with custom or corporate SSH agents, forwarded agents, or hardware-key
+  daemons keep working unchanged.
+- An existing `SSH_ASKPASS` is never overwritten.
+
+**Keyring unlock and preload.**
+
+- No extra PAM rule is needed: `install/tide-setup` already adds
+  `pam_gnome_keyring.so` to `/etc/pam.d/greetd` (§11), so logging in
+  unlocks the login keyring.
+- `internal/sshkeyring` talks to `org.freedesktop.secrets` over the
+  session D-Bus using GNOME Keyring's schema
+  (`xdg:schema=org.freedesktop.Secret.Generic`,
+  `unique=ssh-store:<abs-path>`), so passphrases saved in GNOME or tide
+  work in both. It checks `Locked` first and never triggers an unlock
+  prompt when the keyring is locked.
+- On start, `tide-ssh-agent` lists saved `ssh-store:` key paths from the
+  unlocked login keyring and loads each existing file via `ssh-add` with
+  `SSH_ASKPASS=tide-ssh-askpass`, `SSH_ASKPASS_REQUIRE=force`,
+  `TIDE_SSH_ASKPASS_NONINTERACTIVE=1`, and `TIDE_SSH_ASKPASS_KEY=<path>`.
+  Missing files or rejected passphrases are logged without blocking
+  startup or showing a popup.
+
+**Prompts and `tide ssh-add`.**
+
+- `tide-ssh-askpass` implements OpenSSH's `SSH_ASKPASS` protocol:
+  - `SSH_ASKPASS_PROMPT=confirm`: shows an Allow/Deny prompt (`ssh-add -c`);
+    exits 0 on allow, 1 on deny.
+  - `SSH_ASKPASS_PROMPT=none`: shows a non-blocking notice (such as
+    security-key touch confirmation) and exits 0 when dismissed or
+    signaled.
+  - Default (passphrase or PIN): parses OpenSSH's prompt. Silent keyring
+    lookup is restricted exclusively to `tide-ssh-agent`'s controlled
+    preload path (`TIDE_SSH_ASKPASS_NONINTERACTIVE=1` with an absolute
+    `TIDE_SSH_ASKPASS_KEY` matching the prompt, guarded against retries
+    via `Bad passphrase` and per-caller markers under
+    `$XDG_RUNTIME_DIR/tide/askpass-tried`). External `SSH_ASKPASS`
+    invocations from `ssh` never return a keyring secret silently, so an
+    attacker-controlled SSH server sending `keyboard-interactive` text
+    cannot read saved passphrases. Security-key PIN and PKCS#11 prompts
+    are never looked up in or saved to the keyring.
+- Interactive prompts open `shell/SshPrompt.qml` via
+  `qs -c tide ipc call sshprompt ask <json>` and receive the answer over a
+  mode-0600 FIFO in `$XDG_RUNTIME_DIR`. `SshPrompt.qml` writes the answer
+  to the FIFO over stdin (`dd conv=nocreat`) so passphrases never appear
+  in process arguments or logs. File-key prompts offer a **Remember
+  passphrase in login keyring** checkbox when the keyring is unlocked.
+- `tide ssh-add [--forget | --list] [KEY...]` delegates to
+  `tide-ssh-askpass --save` / `--forget` / `--list`:
+  - `tide ssh-add [KEY...]` runs `ssh-add` with a mode-0600 temporary
+    capture file in `$XDG_RUNTIME_DIR` (wiped with zeros and removed in
+    `defer`) and saves the passphrase to the unlocked login keyring only
+    after `ssh-add` exits 0, so a mistyped passphrase is never saved.
+  - `tide ssh-add --list` prints saved key paths (never passphrases).
+  - `tide ssh-add --forget [KEY...]` removes saved passphrases from the
+    keyring.
+
+**Platform differences.**
+
+- **KDE Plasma (`tide-kde`).** Plasma manages its own SSH agent and
+  `ksshaskpass`/KWallet; `tide-ssh-agent.service` is wanted only by tide's
+  session targets and never starts under Plasma.
+- **macOS (`tidemo`).** macOS runs its own launchd `ssh-agent` with
+  Keychain integration (`UseKeychain yes` in `~/.ssh/config`).
+- **Chrome (`tideco`).** Browser extension only; no local SSH agent.
+
+**Cost and reliability.**
+
+- Free and local; reuses OpenSSH's `ssh-agent`, the existing
+  `gnome-keyring` PAM unlock, and `github.com/godbus/dbus/v5` already in
+  `go.mod`. No network calls and no new external dependencies.
+- `tide doctor` checks that `SSH_AUTH_SOCK` points to a live socket
+  (tide's or external) unless `TIDE_SSH_AGENT=0` or `ssh-agent` is
+  absent, and `tide report-bug` includes `tide-ssh-agent.service` logs.
+  Quickshell can't run in CI, so `SshPrompt.qml` is verified with
+  `qmlcachegen`, `qmllint`, `sshprompt_test.mjs`, and fake `qs` stubs in
+  `cmd/tide-ssh-askpass` and `cmd/tide-ssh-agent` tests (against real
+  `dbus-daemon`, `ssh-agent`, `ssh-keygen`, and `ssh-add`).
 
 ## 6. Windows and layouts
 
@@ -7259,7 +7385,7 @@ light/dark switch.
 
 | Repo | Gets |
 |---|---|
-| **tide** (this) | The spec and mocks. The Quickshell config (`shell/`): bar, switcher and launcher, the name prompt, the clipboard and characters picker with its character list, notifications, lock/greeter, OSD, share picker, settings, theme, and the launcher on KDE Plasma (§8.5). The sessions: the `tide`, `tide-tidewm` and `tide-tidesway` `wayland-sessions` entries, which run `tide-session`, and the `tide-hyprland` and `tide-tidewm` wrappers (§5.3). The units in `systemd/user/`: `tide.service`, `tide-lock.service`, `tide-clipboard.service`, `tide-fcitx5.service`, `tide-lid-inhibit.service`, the fallbacks `tide-shell-fallback`, `tide-lock-fallback` and `tide-idle-fallback`, `tide-kde.service`, and drop-ins for `hypridle.service`, `hyprpolkitagent.service` and autostarted apps (`app-.service.d`). `tide-portals.conf` and `tidewm-portals.conf`, the `tide-lock` PAM file, and the fallback bar's waybar config (`tide-waybar`). The greeter: `tide-greeter`, `tide-greetd`, its Hyprland config and the greetd config template. The commands in `bin/`: `tide` (`launch`, `workspace`, `grant`, `lock`, `idle-suspend`, `reload` and the rest), `tide doctor`, `tide report-bug`, `tide clipboard`, `tide fill`, `tide-lock`, `tide-shell` and `tide-shell-fallback`, `tide-share-picker` and `tide-sysmon`. The Go commands in `cmd/`: `tide-agent`, the network and Bluetooth agent (§5.6); `tide-grant`; `tide-msg`, tidewm's IPC client; `tide-pick`, the file chooser and wallpaper lister; `tide-tabs`, the browser tabs' native-messaging host and relay (§8.3); `tide-tz`; and `tide-kwin-paste`, for the picker on Plasma. The Lua tiling layout. The default Hyprland config (§6.8), with tide's keys, rules and input scripts, and the settings pages' files it reads; tidewm's (`tidewm/tide.conf`); and hypridle's (§10). The tide connector, the browser extension in `connector/` (§8.3). `make install`. The installer, `install/tide-setup`: distro packages, dbus-broker for the buses, the pinned source builds and tidewm's and tidesway's, units, fcitx5, greetd and the greeter, and the tabs host manifest. Releases, one per push to main (`make dist`, `release.yml`). `deps.lock`, the pins of what's built from source (Quickshell, Hyprland and its libraries, and wlroots for tidewm and tidesway, whose latest `main`s are built unpinned), which the installer and CI read through `install/pins`. |
+| **tide** (this) | The spec and mocks. The Quickshell config (`shell/`): bar, switcher and launcher, the name prompt, the SSH prompt (`SshPrompt`), the clipboard and characters picker with its character list, notifications, lock/greeter, OSD, share picker, settings, theme, and the launcher on KDE Plasma (§8.5). The sessions: the `tide`, `tide-tidewm` and `tide-tidesway` `wayland-sessions` entries, which run `tide-session`, and the `tide-hyprland` and `tide-tidewm` wrappers (§5.3). The units in `systemd/user/`: `tide.service`, `tide-lock.service`, `tide-clipboard.service`, `tide-fcitx5.service`, `tide-ssh-agent.service`, `tide-lid-inhibit.service`, the fallbacks `tide-shell-fallback`, `tide-lock-fallback` and `tide-idle-fallback`, `tide-kde.service`, and drop-ins for `hypridle.service`, `hyprpolkitagent.service` and autostarted apps (`app-.service.d`). `tide-portals.conf` and `tidewm-portals.conf`, the `tide-lock` PAM file, and the fallback bar's waybar config (`tide-waybar`). The greeter: `tide-greeter`, `tide-greetd`, its Hyprland config and the greetd config template. The commands in `bin/`: `tide` (`launch`, `workspace`, `grant`, `lock`, `idle-suspend`, `reload`, `ssh-add` and the rest), `tide doctor`, `tide report-bug`, `tide clipboard`, `tide fill`, `tide-lock`, `tide-shell` and `tide-shell-fallback`, `tide-share-picker` and `tide-sysmon`. The Go commands in `cmd/`: `tide-agent`, the network and Bluetooth agent (§5.6); `tide-ssh-agent` and `tide-ssh-askpass`, the OpenSSH agent and keyring askpass helper (§5.7); `tide-grant`; `tide-msg`, tidewm's IPC client; `tide-pick`, the file chooser and wallpaper lister; `tide-tabs`, the browser tabs' native-messaging host and relay (§8.3); `tide-tz`; and `tide-kwin-paste`, for the picker on Plasma. The Lua tiling layout. The default Hyprland config (§6.8), with tide's keys, rules and input scripts, and the settings pages' files it reads; tidewm's (`tidewm/tide.conf`); and hypridle's (§10). The tide connector, the browser extension in `connector/` (§8.3). `make install`. The installer, `install/tide-setup`: distro packages, dbus-broker for the buses, the pinned source builds and tidewm's and tidesway's, units, fcitx5, greetd and the greeter, and the tabs host manifest. Releases, one per push to main (`make dist`, `release.yml`). `deps.lock`, the pins of what's built from source (Quickshell, Hyprland and its libraries, and wlroots for tidewm and tidesway, whose latest `main`s are built unpinned), which the installer and CI read through `install/pins`. |
 | **conf** | The personal config: its own Hyprland config in Lua, loading tide's with its owner's preferences (§6.8): the Dvorak layout, left-handed mice, kitty, the app keys for the launcher scripts, `runenv`; waybar, swaync and fuzzel outside tide; its tidewm config, which includes tide's and changes the same (§6.8); uwsm env; two of the shared `~/.config/tide/*.json` defaults, `input.json` and `workspaces.json` (the standing workspaces, home's apps and each workspace's own settings), with `*.local.json` left per machine (§16.1); shpool and tmux sessions named from `TIDE_WORKSPACE`; `.desktop` files for the launcher scripts. Deleting waybar, swaync, fuzzel, hyprlock, `theme-daemon.sh` and the sway config once M5 lands (§21). |
 | **tideco** | tide for Chrome: tiling on chromeOS. On Linux it can list the browser's tabs in the Windows tab, as tide's own connector does (§8.3). |
 | **scripts** | `setup`, which runs tide's installer through `setup-tide`, then its owner's extras: the launcher scripts' desktop entries, the GDM hostname banner and the retired lid drop-ins' cleanup. `screenshot` gains a Wayland path. `lock-screensaver` goes through `loginctl lock-session` on Wayland. `setup --purge-obsolete` learns about packages tide replaces. |
