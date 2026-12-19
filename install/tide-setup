@@ -3573,7 +3573,7 @@ tide_session_running() {
 
 enable_unit() {
     if ! is_command systemctl || ! systemctl --user show-environment >/dev/null 2>&1; then
-        warn "no systemd user manager; run 'systemctl --user reenable tide.service tide-clipboard.service tide-fcitx5.service', 'systemctl --user enable tide-kde.service' and 'systemctl --user start tide-clipboard.service' in your session"
+        warn "no systemd user manager; run 'systemctl --user reenable tide.service tide-clipboard.service tide-fcitx5.service tide-ssh-agent.service', 'systemctl --user enable tide-kde.service' and 'systemctl --user start tide-clipboard.service' in your session"
         return 0
     fi
     run_logged systemctl --user daemon-reload
@@ -3611,6 +3611,11 @@ enable_unit() {
     # the accents.
     run_logged systemctl --user reenable tide-fcitx5.service \
         || warn "couldn't enable tide-fcitx5.service, so a held letter types no accents in tide; update tide and run $SETUP_COMMAND again"
+    # OpenSSH ssh-agent for tide sessions (tide SPEC.md §5.7): skips machines
+    # without ssh-agent or with an existing live SSH_AUTH_SOCK. Never restarted
+    # mid-session, since that would drop keys currently loaded in memory.
+    run_logged systemctl --user reenable tide-ssh-agent.service \
+        || warn "couldn't enable tide-ssh-agent.service, so tide sessions won't start an SSH agent; update tide and run $SETUP_COMMAND again"
     # tide's launcher on KDE Plasma's Meta+Space (tide SPEC.md §8.5),
     # started now if this is Plasma; its unit skips any other session.
     # Without it, Meta+Space opens KRunner (tide-launcher).

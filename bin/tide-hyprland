@@ -27,6 +27,24 @@ say "starting the tide session"
 if test "${TIDE_IME:-}" != 0 && command -v fcitx5 >/dev/null 2>&1; then
     export QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
 fi
+if test "${TIDE_SSH_AGENT:-}" != 0 && command -v ssh-agent >/dev/null 2>&1 \
+    && test -n "${XDG_RUNTIME_DIR:-}" && test -d "$XDG_RUNTIME_DIR"; then
+    tide_ssh_sock=$XDG_RUNTIME_DIR/tide/ssh-agent.sock
+    tide_ssh_ext=no
+    if test -n "${SSH_AUTH_SOCK:-}" && test "$SSH_AUTH_SOCK" != "$tide_ssh_sock" && test -S "$SSH_AUTH_SOCK"; then
+        if command -v tide-ssh-agent >/dev/null 2>&1; then
+            tide-ssh-agent --live-socket "$SSH_AUTH_SOCK" >/dev/null 2>&1 && tide_ssh_ext=yes
+        else
+            tide_ssh_ext=yes
+        fi
+    fi
+    if test "$tide_ssh_ext" = no; then
+        export SSH_AUTH_SOCK="$tide_ssh_sock"
+        if test -z "${SSH_ASKPASS:-}" && command -v tide-ssh-askpass >/dev/null 2>&1; then
+            export SSH_ASKPASS=tide-ssh-askpass
+        fi
+    fi
+fi
 # tide's session config, session.lua, which `make install` puts beside
 # tide's hyprland.lua (SPEC.md §6.8): tide's, with your hyprland.lua's
 # options over its defaults, then the settings pages', then

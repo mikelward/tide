@@ -47,7 +47,7 @@ fi
 for arch in amd64 arm64; do
     f=build/dist/tide-$tag-linux-$arch.tar.gz
     check "dist has the $arch commands" test -f "$f"
-    for cmd in tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste; do
+    for cmd in tide-grant tide-msg tide-tz tide-greetd tide-agent tide-tabs tide-pick tide-kwin-paste tide-ssh-agent tide-ssh-askpass; do
         check "$arch's $cmd is built for linux/$arch with no C" \
             test "$(tar -xzOf "$f" "tide-$tag-linux-$arch/$cmd" 2>/dev/null)" = "linux/$arch cgo=0"
     done

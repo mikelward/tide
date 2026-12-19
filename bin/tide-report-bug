@@ -176,7 +176,7 @@ tide_log() {
     {
         journal --user -u tide.service -u tide-lock.service -u tide-lock-fallback.service \
             -u tide-idle-fallback.service -u tide-shell-fallback.service -u tide-clipboard.service \
-            -u tide-fcitx5.service -u tide-lid-inhibit.service -u hypridle.service
+            -u tide-fcitx5.service -u tide-ssh-agent.service -u tide-lid-inhibit.service -u hypridle.service
         journal --user -t tide-session -t tide-hyprland -t tide-tidewm -t tide-keys -t tide-input -t tide-splash
         # Hyprland's own log is long; its lines that name tide or are
         # errors are the ones a report needs. tidewm's and tidesway's say
