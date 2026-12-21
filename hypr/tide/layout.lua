@@ -331,7 +331,20 @@ local function recalculate(ctx)
         end
         return direction.landing(slots, a.d, a.from)
     end
-    st.order = st.seen and follow(st, now, place_new) or now
+    if st.restored then
+        st.restored = nil
+        local here = set_of(now)
+        local order = only(st.order, here)
+        local kept = set_of(order)
+        for _, address in ipairs(now) do
+            if not kept[address] then
+                order[#order + 1] = address
+            end
+        end
+        st.order = order
+    else
+        st.order = st.seen and follow(st, now, place_new) or now
+    end
     if arriving and arriving.ws == id and index_of(now, arriving.address) then
         arriving = nil
     end
@@ -472,6 +485,31 @@ local function announce(id)
     local mode = M.mode(id)
     if id ~= nil and mode then
         hl.dispatch(hl.dsp.event("tide-layout>>" .. tostring(id) .. "," .. mode))
+    end
+end
+
+-- Copies workspace `id`'s layout state so a Hyprland 0.57 workspace rename
+-- can hold onto the full tiled order while windows move one by one and
+-- intermediate relayouts run on both workspaces.
+function M.snapshot_workspace(id)
+    local st = id ~= nil and workspaces[id] or nil
+    return st and copy(st) or nil
+end
+
+-- Carries a workspace's layout state (mode, options, tiled order, lone-window
+-- width) from `old_id` to `new_id` when a Hyprland 0.57 rename migrates a
+-- workspace to a new addressable name. When `saved` (from snapshot_workspace)
+-- is given, restores that snapshot after migration relayouts have finished.
+function M.rename_workspace(old_id, new_id, saved)
+    if old_id == nil or new_id == nil or old_id == new_id then
+        return
+    end
+    local st = saved ~= nil and copy(saved) or workspaces[old_id]
+    workspaces[old_id] = nil
+    if st then
+        st.restored = true
+        workspaces[new_id] = st
+        announce(new_id)
     end
 end
 

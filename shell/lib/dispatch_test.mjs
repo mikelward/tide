@@ -1,7 +1,7 @@
 // Tests for dispatch.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { focusWorkspace, focusWorkspaceName, renameWorkspace, focusWindow, toggleMaximize, moveWindowToWorkspace, moveWindowToNamed, closeWindow, minimizeWindow, moveMinimizedWindow, sendWindowTo, floatWindow, sendShortcut, recordingKeys, tidewmRecordingKeys } from "./dispatch.mjs";
+import { focusWorkspace, focusWorkspaceName, renameWorkspace, renameNamedWorkspace, focusWindow, toggleMaximize, moveWindowToWorkspace, moveWindowToNamed, closeWindow, minimizeWindow, moveMinimizedWindow, sendWindowTo, floatWindow, sendShortcut, recordingKeys, tidewmRecordingKeys } from "./dispatch.mjs";
 
 test("a Lua config gets hl.dsp calls", () => {
     assert.equal(focusWorkspace(3, true), "hl.dsp.focus({ workspace = 3 })");
@@ -136,4 +136,40 @@ test("moving a minimized window keeps its special:minimized: workspace selector 
     );
     assert.throws(() => moveMinimizedWindow("not-hex", "read", true), /not a window address/);
     assert.throws(() => moveMinimizedWindow("55aa01", "a\nb", true), /not a workspace name/);
+});
+
+test("renaming a workspace goes through conf_workspaces.rename on Lua, with fallback to hl.dsp.workspace.rename", () => {
+    assert.equal(
+        renameNamedWorkspace("i", "ci", [{ id: "i", to: "ci" }, { id: "i@DP-2", to: "ci@DP-2" }], true),
+        'function() if type(conf_workspaces) == "table" and type(conf_workspaces.rename) == "function" then '
+        + 'conf_workspaces.rename("i", "ci") '
+        + 'else hl.dispatch(hl.dsp.workspace.rename({ workspace = "name:i", name = "ci" })); '
+        + 'hl.dispatch(hl.dsp.workspace.rename({ workspace = "name:i@DP-2", name = "ci@DP-2" })) end end',
+    );
+    assert.equal(
+        renameNamedWorkspace("i", "ci", [], true),
+        'function() if type(conf_workspaces) == "table" and type(conf_workspaces.rename) == "function" then '
+        + 'conf_workspaces.rename("i", "ci") end end',
+    );
+    assert.throws(() => renameNamedWorkspace("i", "a\nb", [], true), /not a workspace name/);
+    assert.throws(() => renameNamedWorkspace("i", "ci", [], false), /only Lua/);
+});
+
+test("moveWindowToWorkspace and sendWindowTo accept a resolved workspace selector for renamed Hyprland 0.57 workspaces", () => {
+    assert.equal(
+        moveWindowToWorkspace("55AA01", "ci", true, "i"),
+        'hl.dsp.window.move({ workspace = "name:i", follow = true, window = "address:0x55aa01" })',
+    );
+    assert.equal(
+        moveWindowToWorkspace("55AA01", "ci", true, "2"),
+        'hl.dsp.window.move({ workspace = 2, follow = true, window = "address:0x55aa01" })',
+    );
+    assert.equal(
+        sendWindowTo("55AA01", "ci", true, "i"),
+        'hl.dsp.window.move({ workspace = "name:i", follow = false, window = "address:0x55aa01" })',
+    );
+    assert.equal(
+        sendWindowTo("55AA01", "ci", true, "2"),
+        'hl.dsp.window.move({ workspace = 2, follow = false, window = "address:0x55aa01" })',
+    );
 });

@@ -343,6 +343,10 @@ Singleton {
         if (clash !== undefined) {
             return `${clash} already exists; not renaming ${oldName}`;
         }
+        const heldBy = !Compositor.tidewm ? Ws.addressClash(Compositor.workspaces, result.oldName, result.newName) : null;
+        if (heldBy !== null) {
+            return `${result.newName} is still held by ${heldBy}; not renaming ${oldName}`;
+        }
         const error = local.writeNow(result.text);
         root.saveFailure = error === "" ? "" : `${error}; standing not saved`;
         root.load();
@@ -368,6 +372,10 @@ Singleton {
         }
         if (choice.unchanged) {
             return "";
+        }
+        const heldBy = !Compositor.tidewm ? Ws.addressClash(Compositor.workspaces, from, choice.name) : null;
+        if (heldBy !== null) {
+            return `${choice.name} is still held by ${heldBy}`;
         }
         Compositor.renameNamedWorkspace(from, choice.name);
         return "";

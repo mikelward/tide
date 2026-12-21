@@ -340,6 +340,40 @@ local function focus_on_workspace(w, workspace)
     end
 end
 
+-- Hyprland selector for a regular workspace currently displaying `name`:
+-- Hyprland 0.57 keeps a renamed workspace's original addressable_name while
+-- `name:...` matches addressable_name alone, so look up an existing workspace
+-- by display name first (preferring one with windows if duplicated).
+local function workspace_selector(name)
+    if type(hl.get_workspaces) == "function" then
+        local ok, listed = pcall(hl.get_workspaces)
+        if not ok then
+            M.log("tide focus: couldn't list workspaces to resolve a workspace selector (" .. tostring(listed) .. "); falling back to its display name")
+        elseif type(listed) == "table" then
+            local found
+            for _, ws in ipairs(listed) do
+                if field(ws, "name") == name and field(ws, "special") ~= true then
+                    local wins = field(ws, "windows")
+                    if not found or (type(wins) == "number" and wins > 0 and (type(field(found, "windows")) ~= "number" or field(found, "windows") == 0)) then
+                        found = ws
+                    end
+                end
+            end
+            if found then
+                local addr = field(found, "addressable_name")
+                if type(addr) == "string" and addr ~= "" and addr ~= name then
+                    local id = field(found, "id")
+                    if type(id) == "number" and id > 0 then
+                        return tostring(id)
+                    end
+                    return "name:" .. addr
+                end
+            end
+        end
+    end
+    return "name:" .. name
+end
+
 -- Takes w to tide's workspace named `name`, as focus_on_workspace does,
 -- through conf's conf_workspaces.move when there is one: it puts the window
 -- in that workspace's part on its own monitor and switches every monitor
@@ -350,7 +384,7 @@ local function focus_on_named(w, name, cause)
     local address = field(w, "address")
     why("focus " .. named(w) .. ", moving it to workspace " .. name, cause)
     if not (address and type(conf) == "table" and type(conf.move) == "function") then
-        focus_on_workspace(w, "name:" .. name)
+        focus_on_workspace(w, workspace_selector(name))
         return
     end
     focusing = true
@@ -388,7 +422,7 @@ local function focus(w, cause)
     local from = minimized_from(w)
     if from then
         why("focus " .. named(w) .. ", restoring it to workspace " .. from, cause)
-        focus_on_workspace(w, "name:" .. from)
+        focus_on_workspace(w, workspace_selector(from))
         return
     end
     why("focus " .. named(w), cause)

@@ -755,6 +755,32 @@ export function homeRenamed(id, event, home) {
     return event !== null && event.type === "renamed" && id !== null && event.id === id && event.name !== home;
 }
 
+// Whether renaming workspace `from` to `to` would collide with another live
+// Hyprland 0.57 workspace whose `addressable_name` (`w.id`, or its base name
+// before `@OUT`) is still `to` after an external rename. Returns that
+// workspace's display name, or null when no other workspace holds address `to`.
+export function addressClash(workspaces, from, to) {
+    if (!Array.isArray(workspaces) || typeof to !== "string" || to === "") {
+        return null;
+    }
+    for (const w of workspaces) {
+        const raw = String(w?.name ?? "");
+        if (raw === "" || raw.startsWith("special:")) {
+            continue;
+        }
+        const display = workspaceOf(raw);
+        if (sameName(display, from)) {
+            continue;
+        }
+        if (typeof w?.id === "string" && w.id !== "" && !/^-?\d+$/.test(w.id)) {
+            if (workspaceOf(w.id) === to) {
+                return display;
+            }
+        }
+    }
+    return null;
+}
+
 // Launches the name prompt sent to a workspace whose askForName is on
 // (SPEC.md §6.5), so the window each opens there, through its grant,
 // doesn't ask again: newest first, each {apps, at}, `apps` the classes

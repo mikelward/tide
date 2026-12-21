@@ -1702,6 +1702,32 @@ local function focused_output()
     return m and m.name
 end
 
+-- Hyprland selector for a regular workspace part currently displaying
+-- `part_name`: Hyprland 0.57 keeps a renamed workspace's original
+-- addressable_name while `name:...` matches addressable_name alone, so look
+-- up an existing workspace by display name first (preferring one with
+-- windows if duplicated) before falling back to `name:<part_name>`.
+local function workspace_selector(part_name)
+    local listed = query("couldn't list the workspaces", hl.get_workspaces) or {}
+    local found
+    for _, ws in ipairs(listed) do
+        if ws.name == part_name and ws.special ~= true then
+            local wins = type(ws.windows) == "number" and ws.windows or 0
+            local found_wins = found and (type(found.windows) == "number" and found.windows or 0) or 0
+            if not found or (wins > 0 and found_wins == 0) then
+                found = ws
+            end
+        end
+    end
+    if found and type(found.addressable_name) == "string" and found.addressable_name ~= "" and found.addressable_name ~= part_name then
+        if type(found.id) == "number" and found.id > 0 then
+            return tostring(found.id)
+        end
+        return "name:" .. found.addressable_name
+    end
+    return "name:" .. part_name
+end
+
 -- When a workspace spans more than one monitor now: { outputs, main,
 -- focused }, with each part bound to its monitor by a workspace rule, so
 -- Hyprland makes it there whatever has focus. A rule is added again when
@@ -1720,9 +1746,11 @@ local function spanning(name)
         return nil
     end
     for _, rule in ipairs(span.rules(name, outs, main)) do
-        if ruled[rule.workspace] ~= rule.monitor then
-            hl.workspace_rule(rule)
-            ruled[rule.workspace] = rule.monitor
+        local part = rule.workspace:gsub("^name:", "")
+        local selector = workspace_selector(part)
+        if ruled[selector] ~= rule.monitor then
+            hl.workspace_rule({ workspace = selector, monitor = rule.monitor })
+            ruled[selector] = rule.monitor
         end
     end
     return { outputs = outs, main = main, focused = focused }
@@ -1838,11 +1866,12 @@ local function go(name, cause)
     end
     local s = spanning(name)
     if not s then
-        hl.dispatch(hl.dsp.focus({ workspace = "name:" .. name }))
+        hl.dispatch(hl.dsp.focus({ workspace = workspace_selector(name) }))
         return
     end
     for _, step in ipairs(span.switch(name, s.outputs, s.main, s.focused)) do
-        hl.dispatch(hl.dsp.focus({ workspace = step.workspace }))
+        local part = step.workspace:gsub("^name:", "")
+        hl.dispatch(hl.dsp.focus({ workspace = workspace_selector(part) }))
     end
 end
 
@@ -1857,12 +1886,12 @@ local function move_window(address, name, follow, cause)
     local selector = "address:" .. address
     local s = spanning(name)
     if not s then
-        hl.dispatch(hl.dsp.window.move({ workspace = "name:" .. name, follow = follow, window = selector }))
+        hl.dispatch(hl.dsp.window.move({ workspace = workspace_selector(name), follow = follow, window = selector }))
         return
     end
     local w = query("couldn't read the window to move", function() return hl.get_window(selector) end)
     local output = (w and w.monitor and w.monitor.name) or s.focused
-    hl.dispatch(hl.dsp.window.move({ workspace = "name:" .. span.part(name, output, s.main), follow = false, window = selector }))
+    hl.dispatch(hl.dsp.window.move({ workspace = workspace_selector(span.part(name, output, s.main)), follow = false, window = selector }))
     if follow then
         go(name)
         hl.dispatch(hl.dsp.focus({ window = selector }))
@@ -1874,7 +1903,7 @@ end
 local function send(name, follow, cause)
     why("move the focused window to workspace " .. name .. (follow and ", following it" or ""), cause)
     if not spanning(name) then
-        hl.dispatch(hl.dsp.window.move({ workspace = "name:" .. name, follow = follow }))
+        hl.dispatch(hl.dsp.window.move({ workspace = workspace_selector(name), follow = follow }))
         return
     end
     local w = query("couldn't read the focused window", hl.get_active_window)
@@ -2008,12 +2037,13 @@ local function handoff(gone)
     handing_off = true
     local ok, err = pcall(function()
         for _, m in ipairs(moves) do
-            local name = span.split((m.workspace:gsub("^name:", "")))
+            local target = m.workspace:gsub("^name:", "")
+            local name = span.split(target)
             if name then
                 spanning(name) -- binds the part to its monitor before it's made
             end
-            why("move " .. m.address .. " to workspace " .. (m.workspace:gsub("^name:", "")), "a monitor went or came back")
-            hl.dispatch(hl.dsp.window.move({ workspace = m.workspace, follow = false, window = "address:" .. m.address }))
+            why("move " .. m.address .. " to workspace " .. target, "a monitor went or came back")
+            hl.dispatch(hl.dsp.window.move({ workspace = workspace_selector(target), follow = false, window = "address:" .. m.address }))
         end
     end)
     handing_off = false
@@ -3373,6 +3403,197 @@ hl.on("monitor.added", function(m)
 end)
 apply_tide_workspaces()
 
+-- Renames every monitor part of workspace `from` to `to` (tide SPEC.md §6.5).
+-- On Hyprland 0.57+, `hl.dsp.workspace.rename` only changes displayName while
+-- keeping the old addressable_name, so `name:<to>` misses it, standing rules
+-- miss it, and reusing `<from>` later jumps to `<to>`. Migrating each part's
+-- windows to `"name:" .. next_part` (carrying layout state, active monitor,
+-- focus and workspace history) lets Hyprland destroy the old workspace so the
+-- renamed workspace's addressable_name matches its new name. Before 0.57 (no
+-- addressable_name) or when addressable_name already matches, renames in place.
+local function renamed_part_name(ws_name, from, to)
+    if type(ws_name) ~= "string" or ws_name == "" or ws_name:find("^special:") then
+        return nil
+    end
+    local base, output
+    if span and type(span.split) == "function" then
+        base, output = span.split(ws_name)
+    else
+        base = ws_name
+    end
+    if not base or base:lower() ~= from:lower() then
+        return nil
+    end
+    return output and (to .. "@" .. output) or to
+end
+
+local function ws_identity(ws)
+    if type(ws) ~= "table" and type(ws) ~= "userdata" then
+        return nil
+    end
+    if type(ws.addressable_name) == "string" and ws.addressable_name ~= "" then
+        return ws.addressable_name
+    end
+    return ws.id
+end
+
+local function rename_workspace(from, to, cause)
+    if from == to then
+        return
+    end
+    if cause then
+        why("rename workspace " .. from .. " to " .. to, cause)
+    end
+    -- When renaming home, reload tide-workspaces.lua first so the old home's
+    -- persistent rule is disabled before migrating out of it.
+    if from:lower() == tide_workspaces.home:lower() or to:lower() == tide_workspaces.home:lower() then
+        apply_tide_workspaces()
+    end
+    local listed = query("couldn't list the workspaces to rename", hl.get_workspaces) or {}
+    local parts = {}
+    for _, entry in ipairs(listed) do
+        if entry.special ~= true then
+            local next_part = renamed_part_name(entry.name, from, to)
+            if next_part and next_part ~= entry.name then
+                table.insert(parts, {
+                    ws = entry,
+                    old_key = ws_identity(entry),
+                    old_name = entry.name,
+                    next_part = next_part,
+                    has_address = type(entry.addressable_name) == "string" and entry.addressable_name ~= "",
+                    active = entry.active == true,
+                    monitor = entry.monitor and entry.monitor.name or nil,
+                })
+            end
+        end
+    end
+    local migrate = {}
+    for _, p in ipairs(parts) do
+        if not p.has_address or p.old_key == p.next_part then
+            local sel = p.has_address and ("name:" .. p.old_key) or p.ws.id
+            if sel ~= nil then
+                hl.dispatch(hl.dsp.workspace.rename({ workspace = sel, name = p.next_part }))
+            end
+        else
+            table.insert(migrate, p)
+        end
+    end
+    if #migrate > 0 then
+        local migrate_keys = {}
+        for _, p in ipairs(migrate) do
+            migrate_keys[p.old_key] = p
+        end
+        -- Refuse to migrate into an addressable_name still owned by another
+        -- workspace (e.g. one externally renamed to a different display name),
+        -- which would merge windows into it and overwrite its layout state.
+        for _, p in ipairs(migrate) do
+            for _, other in ipairs(listed) do
+                if other.special ~= true then
+                    local other_key = ws_identity(other)
+                    if other_key == p.next_part and not migrate_keys[other_key] then
+                        notify_error("rename workspace: couldn't rename " .. from .. " to " .. to
+                            .. ": workspace " .. tostring(other.name or other_key) .. " still uses address " .. p.next_part)
+                        return
+                    end
+                end
+            end
+        end
+        local focused_mon = focused_output()
+        local active_win = query("couldn't read the focused window", hl.get_active_window)
+        local all_windows = query("couldn't list the windows to rename workspace", hl.get_windows) or {}
+        local restore_active = active_win and active_win.address
+            and active_win.workspace and migrate_keys[ws_identity(active_win.workspace)] ~= nil
+        -- Snapshot each part's layout state before moving windows so
+        -- intermediate relayouts during migration cannot drop tiled positions.
+        local has_snapshot = type(qs) == "table" and type(qs.snapshot_workspace) == "function"
+        for _, p in ipairs(migrate) do
+            if has_snapshot then
+                p.saved_layout = qs.snapshot_workspace(p.old_key)
+            end
+        end
+        -- Bind each target part to its monitor before creating it.
+        spanning(to)
+        for _, p in ipairs(migrate) do
+            if p.monitor then
+                local sel = "name:" .. p.next_part
+                if ruled[sel] ~= p.monitor then
+                    hl.workspace_rule({ workspace = sel, monitor = p.monitor })
+                    ruled[sel] = p.monitor
+                end
+            end
+        end
+        handing_off = true
+        local has_rename = type(qs) == "table" and type(qs.rename_workspace) == "function"
+        local ok, err = pcall(function()
+            for _, p in ipairs(migrate) do
+                for _, w in ipairs(all_windows) do
+                    if w.address and w.workspace and ws_identity(w.workspace) == p.old_key then
+                        hl.dispatch(hl.dsp.window.move({
+                            workspace = "name:" .. p.next_part,
+                            follow = false,
+                            window = "address:" .. w.address,
+                        }))
+                    end
+                end
+            end
+            if has_rename then
+                for _, p in ipairs(migrate) do
+                    qs.rename_workspace(p.old_key, p.next_part, p.saved_layout)
+                end
+            end
+            -- Switch any active parts to their new workspaces, focused monitor last.
+            local focused_part
+            local switched_other = false
+            for _, p in ipairs(migrate) do
+                if p.active then
+                    if p.monitor and p.monitor == focused_mon then
+                        focused_part = p
+                    else
+                        switched_other = true
+                        hl.dispatch(hl.dsp.focus({ workspace = "name:" .. p.next_part }))
+                        if has_rename then
+                            hl.dispatch(hl.dsp.layout("refresh"))
+                        end
+                    end
+                end
+            end
+            if focused_part then
+                hl.dispatch(hl.dsp.focus({ workspace = "name:" .. focused_part.next_part }))
+                if has_rename then
+                    hl.dispatch(hl.dsp.layout("refresh"))
+                end
+            elseif switched_other and not (active_win and active_win.address) and focused_mon then
+                hl.dispatch(hl.dsp.focus({ monitor = focused_mon }))
+            end
+            if (restore_active or (switched_other and not focused_part)) and active_win and active_win.address then
+                hl.dispatch(hl.dsp.focus({ window = "address:" .. active_win.address }))
+            end
+        end)
+        handing_off = false
+        if not ok then
+            notify_error("rename workspace: couldn't migrate " .. from .. " to " .. to .. ": " .. tostring(err))
+        end
+    end
+    -- Keep workspace_history in sync so Super+Tab and Super+End follow the new name.
+    local seen_to = false
+    local idx = 1
+    while idx <= #workspace_history do
+        if workspace_history[idx]:lower() == from:lower() then
+            workspace_history[idx] = to
+        end
+        if workspace_history[idx] == to then
+            if seen_to then
+                table.remove(workspace_history, idx)
+            else
+                seen_to = true
+                idx = idx + 1
+            end
+        else
+            idx = idx + 1
+        end
+    end
+end
+
 -- What asked conf_workspaces to move, for the log: the caller's words, or
 -- a hyprctl call's, which is how the shell and scripts reach it; nil, so
 -- nothing more is said, when the caller (the focus guard) said already.
@@ -3399,6 +3620,13 @@ _G.conf_workspaces = {
     monitor = function()
         return tide_workspaces.monitor
     end,
+    -- Hyprland selector for a workspace part by display name.
+    selector = function(name)
+        if type(name) ~= "string" or name == "" then
+            error("conf_workspaces.selector takes a workspace's name, got " .. tostring(name), 2)
+        end
+        return workspace_selector(name)
+    end,
     -- Goes to the workspace named, on every monitor when it spans them, as
     -- the workspace keys do: how tide's bar and switcher switch. `cause`,
     -- for the log, says what asked; false when the caller said already.
@@ -3420,6 +3648,17 @@ _G.conf_workspaces = {
             error("conf_workspaces.move takes a workspace's name, got " .. tostring(name), 2)
         end
         move_window(address, name, follow == true, hyprctl_cause(cause))
+    end,
+    -- Renames every monitor part of workspace `from` to `to`, migrating on
+    -- Hyprland 0.57+ so addressable_name matches the new name.
+    rename = function(from, to, cause)
+        if type(from) ~= "string" or from == "" then
+            error("conf_workspaces.rename takes the workspace's current name, got " .. tostring(from), 2)
+        end
+        if type(to) ~= "string" or to == "" then
+            error("conf_workspaces.rename takes the workspace's new name, got " .. tostring(to), 2)
+        end
+        rename_workspace(from, to, hyprctl_cause(cause))
     end,
 }
 
