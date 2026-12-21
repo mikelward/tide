@@ -1086,12 +1086,15 @@ flowchart TD
 - **No restarts for theme or config.** Theme is a property change, and
   Quickshell hot-reloads its config.
   - State kept across a reload (a theme flip, Do not disturb's schedule,
-    the resting notifications) is a string, number or bool, with anything
-    richer as JSON text. Quickshell's `PersistentProperties` copies each
-    property from the old engine's object to the new one's. Qt won't move
-    a JS object to another engine ("JSValue can't be reassigned to another
-    engine"), so one read undefined after a reload. `persist_test.mjs`
-    checks.
+    the resting notifications, the attention marks and focus order) is a
+    string, number or bool, with anything richer as JSON text. Quickshell's
+    `PersistentProperties` copies each property from the old engine's object
+    to the new one's. Qt won't move a JS object to another engine ("JSValue
+    can't be reassigned to another engine"), so one read undefined after a
+    reload. `persist_test.mjs` checks. Notifications carried over a reload
+    keep those persisted marks rather than re-marking on replay, so old
+    already-attended notifications don't mark every hidden window of their
+    app.
   - `make install` puts each shell file in by renaming a full copy over
     it (`shell/install.sh`). Quickshell's reload can scan the directory
     mid-install, and `install` unlinks a file before writing it. A file

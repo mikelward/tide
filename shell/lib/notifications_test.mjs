@@ -654,3 +654,21 @@ test("waking a resting update that replaces a queued notification passes replace
     assert.deepEqual(markCalls, [[1, 2]], "mark receives replaced notification");
 });
 
+test("a notification carried over a config reload doesn't re-mark windows, though a later update does", () => {
+    const sh = shell(() => false);
+    sh.d.wasResting = (n) => n.lastGeneration === true && n.id === 10;
+    sh.d.wasCarried = (n) => n.lastGeneration === true;
+    const resting = sh.note(10, { appName: "kitty", lastGeneration: true });
+    const queued = sh.note(11, { appName: "kitty", lastGeneration: true });
+    const fresh = sh.note(12, { appName: "kitty", lastGeneration: false });
+    ingest(resting, false, sh.d);
+    ingest(queued, false, sh.d);
+    ingest(fresh, false, sh.d);
+    assert.deepEqual(sh.resting, [resting], "carried resting stays resting");
+    assert.deepEqual(sh.queue, [queued, fresh], "carried queued and fresh are queued");
+    assert.deepEqual(sh.marked, [12], "only the new arrival marks; carried ones keep their persisted marks");
+    // An in-place update after the reload marks again as news.
+    ingest(resting, true, sh.d);
+    assert.deepEqual(sh.marked, [12, 10], "post-reload update marks again");
+});
+

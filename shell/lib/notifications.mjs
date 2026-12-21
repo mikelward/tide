@@ -449,6 +449,9 @@ export function restMuted(d) {
 //       the resting notifications;
 //   isMuted(n)          its app or site is muted (SPEC.md §9, Muted apps);
 //   wasResting(n)       it was resting before a config reload;
+//   wasCarried(n)       it was carried over a config reload (already marked
+//                       when it first arrived; its standing marks persist
+//                       in MarkData);
 //   restart(n)          an update gets its full time again;
 //   record(n, replaced) the center's history records it; `replaced` is the
 //       one it replaced on arrival, or null, and undefined for an update;
@@ -461,7 +464,9 @@ export function restMuted(d) {
 //      news, unless it's muted.
 //   2. The history records it, so it has its entry before anything can
 //      release it.
-//   3. Its marks.
+//   3. Its marks (skipped for a notification carried over a config reload,
+//      so already-attended notifications don't re-mark every window of
+//      their app).
 //   4. A muted one rests (restMuted).
 //   5. Whatever it replaced goes (expire), and Do not disturb holds.
 export function ingest(notification, update, d) {
@@ -484,7 +489,10 @@ export function ingest(notification, update, d) {
     }
     const replacing = replaced !== null ? replaced : (update ? undefined : null);
     d.record(notification, replacing);
-    d.mark(notification, replacing);
+    const carried = !update && (d.wasCarried ? d.wasCarried(notification) : notification.lastGeneration === true);
+    if (!carried) {
+        d.mark(notification, replacing);
+    }
     restMuted(d);
     if (replaced) {
         replaced.expire();

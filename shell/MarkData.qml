@@ -31,11 +31,52 @@ import "lib/workspaces.mjs" as Ws
 Singleton {
     id: root
 
+    // Waits until PersistentProperties.onLoaded restores persisted state
+    // (Quickshell emits loaded() on both cold start and after copying
+    // properties on reload, src/core/persistentprops.cpp), so early muted
+    // changes or events can't overwrite persisted marks before they load.
+    property bool started: false
+    property var pendingEvents: []
+
+    // Kept as JSON text across Quickshell config reloads (SPEC.md §5.4):
+    // genuinely standing marks survive a reload while attended marks stay
+    // cleared, so carried notifications don't need to re-mark windows.
+    PersistentProperties {
+        id: marksState
+
+        reloadableId: "tide-marks"
+
+        property string marksJson: ""
+        property string focusOrderJson: "[]"
+
+        onLoaded: {
+            let restoredMarks = Ws.parseMarks(marksState.marksJson);
+            const restoredOrder = Ws.parseFocusOrder(marksState.focusOrderJson);
+            if (Array.isArray(root.windows)) {
+                restoredMarks = Ws.updateMarks(restoredMarks, { type: "muted", muted: root.muted, windows: root.windows });
+            }
+            root.setFocusOrder(restoredOrder);
+            root.setMarks(restoredMarks);
+            root.started = true;
+            const queued = root.pendingEvents;
+            root.pendingEvents = [];
+            for (const action of queued) {
+                action();
+            }
+            root.resync();
+        }
+    }
+
     property var marks: Ws.NO_MARKS
+
+    function setMarks(next) {
+        marksState.marksJson = JSON.stringify(next);
+        root.marks = next;
+    }
 
     // What a notification's mark is judged against: the windows, and the
     // workspaces on screen when it arrives.
-    readonly property var windows: Compositor.windows.map(w => ({
+    readonly property var windows: (Compositor.windows ?? []).map(w => ({
         address: w.address,
         title: w.title,
         workspace: w.workspace,
@@ -46,28 +87,36 @@ Singleton {
         // (Ws.updateMarks's "notified").
         urgent: w.urgent === true,
         // Lower is more recent (Notes.siteWindowClasses, Ws.focusRank).
-        focus: Ws.focusRank(root.focusOrder, w.address, w.focusHistoryID),
+        focus: Ws.focusRank(root.focusOrder ?? [], w.address, w.focusHistoryID),
     }))
 
     // Muted apps' windows are never marked (SPEC.md §9, Muted apps): their
     // marks clear as they're muted, and Ws.updateMarks records no new one,
     // the guard's or a notification's. Hyprland's own urgent flag on a
     // muted app's window is left out too (Ws.markedWindows).
-    readonly property var muted: WorkspacesData.muted
+    readonly property var muted: WorkspacesData.muted ?? []
 
     // Each change is recorded, so a mark made before an entry was added
     // never stands again, even once it's removed: a muted window's, and a
     // muted site's notification's on plain browser windows.
     onMutedChanged: {
-        root.marks = Ws.updateMarks(root.marks, { type: "muted", muted: root.muted, windows: root.windows });
+        if (root.started && root.marks && Array.isArray(root.windows)) {
+            root.setMarks(Ws.updateMarks(root.marks, { type: "muted", muted: root.muted, windows: root.windows }));
+        }
     }
 
     // Windows focused since the shell started, newest first (Ws.withFocus).
     property var focusOrder: []
+
+    function setFocusOrder(next) {
+        marksState.focusOrderJson = JSON.stringify(next);
+        root.focusOrder = next;
+    }
+
     // tidewm has no special workspaces, and shows its current one on every
     // monitor.
     readonly property var visible: Ws.visibleWorkspaces(Compositor.tidewm
-        ? Compositor.monitors.map(m => ({ workspace: m.workspace, special: 0 }))
+        ? (Compositor.monitors ?? []).map(m => ({ workspace: m.workspace, special: 0 }))
         : Hyprland.monitors.values.map(m => ({
             workspace: m.activeWorkspace ? Ws.workspaceKey(m.activeWorkspace) : null,
             special: Ws.workspaceKey(m.lastIpcObject?.specialWorkspace) ?? 0,
@@ -81,6 +130,10 @@ Singleton {
     // whose marks it takes over, or undefined. `sender` is what it's muted
     // by (Mute.noteOf), kept with its marks so muting it later clears them.
     function notified(id, app, replaces, sender, addresses) {
+        if (!root.started) {
+            root.pendingEvents = root.pendingEvents.concat([() => root.notified(id, app, replaces, sender, addresses)]);
+            return;
+        }
         if (app) {
             const event = {
                 type: "notified",
@@ -95,14 +148,18 @@ Singleton {
             if (Array.isArray(addresses) && addresses.length > 0) {
                 event.addresses = addresses;
             }
-            root.marks = Ws.updateMarks(root.marks, event);
+            root.setMarks(Ws.updateMarks(root.marks, event));
         }
     }
 
     // A notification closed; whether that clears its marks depends on why
     // (Notes.clearsMarks).
     function dismissed(id) {
-        root.marks = Ws.updateMarks(root.marks, { type: "dismissed", id: id });
+        if (!root.started) {
+            root.pendingEvents = root.pendingEvents.concat([() => root.dismissed(id)]);
+            return;
+        }
+        root.setMarks(Ws.updateMarks(root.marks, { type: "dismissed", id: id }));
     }
 
     // Asks the guard to announce every waiting window again. Each ask is
@@ -127,21 +184,22 @@ Singleton {
         root.push();
     }
 
-    Component.onCompleted: resync()
-
     // The marked windows, in order, the guard last heard, as JSON, or
     // null when it needs telling again.
     property var pushed: null
     property bool pushing: false
     property int guardGeneration: 0
-    readonly property string noted: JSON.stringify(Ws.attentionOrder(root.marks, root.windows, root.muted))
+    // Guard against undefined during a Quickshell reload teardown or init.
+    readonly property string noted: root.marks && Array.isArray(root.windows)
+        ? (JSON.stringify(Ws.attentionOrder(root.marks, root.windows, root.muted ?? [])) ?? "[]")
+        : "[]"
 
     onNotedChanged: root.push()
 
     // Tells the guard every marked window in order, one call at a
     // time, so an older list can't land after a newer one.
     function push() {
-        if (Compositor.tidewm || root.pushing || root.pushed === root.noted) {
+        if (!root.started || Compositor.tidewm || root.pushing || root.pushed === root.noted || root.noted === "") {
             return;
         }
         root.pushing = true;
@@ -256,11 +314,17 @@ Singleton {
     // A mark event heard from either compositor (Ws.markEvent, Tw.markEvents),
     // or null, filled in with what updateMarks needs to judge it.
     function heard(event) {
+        if (!root.started) {
+            if (event !== null) {
+                root.pendingEvents = root.pendingEvents.concat([() => root.heard(event)]);
+            }
+            return;
+        }
         let mark = event;
         if (mark?.type === "focused") {
-            root.focusOrder = Ws.withFocus(root.focusOrder, mark.address);
+            root.setFocusOrder(Ws.withFocus(root.focusOrder, mark.address));
         } else if (mark?.type === "closed") {
-            root.focusOrder = Ws.withoutWindow(root.focusOrder, mark.address);
+            root.setFocusOrder(Ws.withoutWindow(root.focusOrder, mark.address));
         }
         if (mark?.type === "urgent") {
             mark = Ws.activatedEvent(mark.address, root.windows);
@@ -276,7 +340,7 @@ Singleton {
             mark = Object.assign({}, mark, { app: root.windows.find(w => w.address === mark.address)?.app });
         }
         if (mark !== null) {
-            root.marks = Ws.updateMarks(root.marks, mark);
+            root.setMarks(Ws.updateMarks(root.marks, mark));
         }
         if (mark?.type === "guardReset") {
             root.resync();

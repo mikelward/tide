@@ -248,6 +248,9 @@ Singleton {
             // One that was resting before a config reload goes on resting,
             // rather than popping up again.
             wasResting: n => n.lastGeneration && root.restingIds.includes(n.id),
+            // One carried over a config reload already marked its windows when
+            // it first arrived; its standing marks persist in MarkData.
+            wasCarried: n => n.lastGeneration === true,
             restart: n => root.restart(n),
             // One carried over a config reload is usually in the history
             // already.

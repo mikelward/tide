@@ -52,6 +52,73 @@ export const NO_MARKS = Object.freeze({
     muted: Object.freeze([]),
 });
 
+function isPlainObject(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// Restores mark state persisted as JSON across a Quickshell config reload
+// (MarkData.qml's PersistentProperties). Empty text is normal at cold start;
+// malformed or unexpected JSON logs which state failed (without raw contents)
+// and falls back to NO_MARKS so startup never throws.
+export function parseMarks(text, warn = (msg) => console.warn(msg)) {
+    if (typeof text !== "string" || text.trim() === "") {
+        return NO_MARKS;
+    }
+    let v;
+    try {
+        v = JSON.parse(text);
+    } catch (e) {
+        // Log only the error name, never e.message, which can quote raw input.
+        warn(`tide: couldn't parse persisted attention marks (${e?.name || "invalid JSON"}); starting with none`);
+        return NO_MARKS;
+    }
+    if (!isPlainObject(v)
+        || typeof v.clock !== "number" || !Number.isFinite(v.clock) || v.clock < 0
+        || !isPlainObject(v.guard)
+        || !isPlainObject(v.notes)
+        || !isPlainObject(v.focused)
+        || !isPlainObject(v.mutedAt)
+        || !Array.isArray(v.muted) || !v.muted.every((e) => typeof e === "string")) {
+        warn("tide: persisted attention marks had an unexpected shape; starting with none");
+        return NO_MARKS;
+    }
+    for (const note of Object.values(v.notes)) {
+        if (!isPlainObject(note) || !isPlainObject(note.marks)) {
+            warn("tide: persisted attention marks had an unexpected note entry; starting with none");
+            return NO_MARKS;
+        }
+    }
+    return {
+        clock: v.clock,
+        guard: v.guard,
+        notes: v.notes,
+        focused: v.focused,
+        mutedAt: v.mutedAt,
+        muted: v.muted,
+    };
+}
+
+// Restores the focus-order address list persisted as JSON across a reload,
+// logging a warning (without raw contents) before falling back to [] on error.
+export function parseFocusOrder(text, warn = (msg) => console.warn(msg)) {
+    if (typeof text !== "string" || text.trim() === "") {
+        return [];
+    }
+    let v;
+    try {
+        v = JSON.parse(text);
+    } catch (e) {
+        // Log only the error name, never e.message, which can quote raw input.
+        warn(`tide: couldn't parse persisted focus order (${e?.name || "invalid JSON"}); starting empty`);
+        return [];
+    }
+    if (!Array.isArray(v)) {
+        warn("tide: persisted focus order had an unexpected shape; starting empty");
+        return [];
+    }
+    return v.filter((a) => typeof a === "string").slice(0, 100);
+}
+
 // The marks after one event, without changing `marks`. Events:
 //
 //   {type: "notified", id, app, windows, visible}  an app-wide mark: the
