@@ -201,12 +201,7 @@ func serve(stderr io.Writer, cfg config) int {
 	fmt.Fprintf(stderr, "tide-ssh-agent: starting ssh-agent on %s\n", sock)
 	cmd := exec.Command(cfg.sshAgentBin, "-D", "-a", sock)
 	cmd.Stderr = stderr
-	askpass := cfg.getenv("SSH_ASKPASS")
-	if askpass == "" {
-		if askpassPath, err := cfg.lookPath(cfg.askpassBin); err == nil {
-			askpass = askpassPath
-		}
-	}
+	askpass := resolveAgentAskpass(cfg.getenv("SSH_ASKPASS"), cfg)
 	askpassRequire := cfg.getenv("SSH_ASKPASS_REQUIRE")
 	// OpenSSH < 10 checks DISPLAY (not WAYLAND_DISPLAY) unless
 	// SSH_ASKPASS_REQUIRE=force is set, so without it `ssh-add -c`
@@ -278,7 +273,7 @@ func serve(stderr io.Writer, cfg config) int {
 		return 1
 	}
 
-	setAskpass := publishEnv(sock, stderr, cfg)
+	setAskpass, prevAskpass := publishEnv(sock, stderr, cfg)
 	preloadKeys(sock, stderr, cfg)
 
 	if err := sdNotifyReady(cfg.notifySocket); err != nil {
@@ -310,7 +305,7 @@ func serve(stderr io.Writer, cfg config) int {
 		}
 	}
 
-	unpublishEnv(sock, setAskpass, stderr, cfg)
+	unpublishEnv(sock, setAskpass, prevAskpass, stderr, cfg)
 	if fi, err := os.Lstat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
 		if err := os.Remove(sock); err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't remove socket %s: %v\n", sock, err)
@@ -341,37 +336,55 @@ func systemdEnv(cfg config) (map[string]string, error) {
 	return env, nil
 }
 
-// publishEnv exports SSH_AUTH_SOCK (and SSH_ASKPASS if unset) to systemd's
-// user manager, returning whether it set SSH_ASKPASS.
-func publishEnv(sock string, stderr io.Writer, cfg config) bool {
+func resolveAgentAskpass(cur string, cfg config) string {
+	if cur == "" || sshkeyring.IsDistroAskpass(cur) {
+		if askpassPath, err := cfg.lookPath(cfg.askpassBin); err == nil {
+			return askpassPath
+		}
+	}
+	return cur
+}
+
+// publishEnv exports SSH_AUTH_SOCK (and SSH_ASKPASS when unset or set to a
+// distro desktop askpass) to systemd's user manager, returning whether it set
+// SSH_ASKPASS and any previous distro value to restore on shutdown.
+func publishEnv(sock string, stderr io.Writer, cfg config) (bool, string) {
 	if _, err := cfg.lookPath(cfg.systemctlBin); err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: %s not found, skipping systemd environment export\n", cfg.systemctlBin)
-		return false
+		return false, ""
 	}
 	args := []string{"--user", "set-environment", "SSH_AUTH_SOCK=" + sock}
 	setAskpass := false
+	prevAskpass := ""
 	if _, err := cfg.lookPath(cfg.askpassBin); err == nil {
 		cur, err := systemdEnv(cfg)
 		if err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't read systemd environment before setting SSH_ASKPASS: %v\n", err)
 		}
-		if err != nil || cur["SSH_ASKPASS"] == "" {
+		curAskpass := ""
+		if err == nil {
+			curAskpass = cur["SSH_ASKPASS"]
+		}
+		if err != nil || curAskpass == "" || sshkeyring.IsDistroAskpass(curAskpass) {
 			args = append(args, "SSH_ASKPASS="+cfg.askpassBin)
 			setAskpass = true
+			prevAskpass = curAskpass
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, cfg.systemctlBin, args...).CombinedOutput(); err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: couldn't export environment to systemd: %v (%s)\n", err, strings.TrimSpace(string(out)))
-		return false
+		return false, ""
 	}
-	return setAskpass
+	return setAskpass, prevAskpass
 }
 
-// unpublishEnv removes SSH_AUTH_SOCK and SSH_ASKPASS from systemd's user
-// manager only if they still hold the values tide-ssh-agent set.
-func unpublishEnv(sock string, setAskpass bool, stderr io.Writer, cfg config) {
+// unpublishEnv removes SSH_AUTH_SOCK and cleans up SSH_ASKPASS in systemd's
+// user manager only if they still hold the values tide-ssh-agent set. If
+// publishEnv replaced a distro desktop askpass, that value is restored so a
+// subsequent non-tide session inherits it.
+func unpublishEnv(sock string, setAskpass bool, prevAskpass string, stderr io.Writer, cfg config) {
 	cur, err := systemdEnv(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: couldn't read systemd environment on shutdown: %v\n", err)
@@ -381,17 +394,28 @@ func unpublishEnv(sock string, setAskpass bool, stderr io.Writer, cfg config) {
 	if cur["SSH_AUTH_SOCK"] == sock {
 		unset = append(unset, "SSH_AUTH_SOCK")
 	}
+	restoreAskpass := false
 	if setAskpass && cur["SSH_ASKPASS"] == cfg.askpassBin {
-		unset = append(unset, "SSH_ASKPASS")
+		if prevAskpass != "" && prevAskpass != cfg.askpassBin {
+			restoreAskpass = true
+		} else {
+			unset = append(unset, "SSH_ASKPASS")
+		}
 	}
-	if len(unset) == 0 {
-		return
+	if len(unset) > 0 {
+		args := append([]string{"--user", "unset-environment"}, unset...)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, cfg.systemctlBin, args...).CombinedOutput(); err != nil {
+			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't clear systemd environment: %v (%s)\n", err, strings.TrimSpace(string(out)))
+		}
 	}
-	args := append([]string{"--user", "unset-environment"}, unset...)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, cfg.systemctlBin, args...).CombinedOutput(); err != nil {
-		fmt.Fprintf(stderr, "tide-ssh-agent: couldn't clear systemd environment: %v (%s)\n", err, strings.TrimSpace(string(out)))
+	if restoreAskpass {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, cfg.systemctlBin, "--user", "set-environment", "SSH_ASKPASS="+prevAskpass).CombinedOutput(); err != nil {
+			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't restore SSH_ASKPASS in systemd environment: %v (%s)\n", err, strings.TrimSpace(string(out)))
+		}
 	}
 }
 

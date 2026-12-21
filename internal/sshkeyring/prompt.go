@@ -118,3 +118,44 @@ func ExistingExternalAgent(envSock, runtimeDir string) (string, bool) {
 	}
 	return envSock, true
 }
+
+// IsDistroAskpass reports whether askpass names one of the standard distro or
+// other-desktop SSH askpass helpers commonly exported system-wide by
+// /etc/profile.d (such as /usr/bin/ksshaskpass or
+// /usr/libexec/openssh/gnome-ssh-askpass). Tide replaces these with
+// tide-ssh-askpass inside tide sessions while leaving custom user or corporate
+// SSH_ASKPASS values (including anything under /usr/local, /opt, or $HOME)
+// untouched.
+func IsDistroAskpass(askpass string) bool {
+	s := strings.TrimSpace(askpass)
+	if s == "" {
+		return false
+	}
+	var name string
+	if strings.ContainsRune(s, '/') {
+		clean := filepath.Clean(s)
+		if strings.HasPrefix(clean, "/usr/local/") {
+			return false
+		}
+		if !strings.HasPrefix(clean, "/usr/") && !strings.HasPrefix(clean, "/bin/") {
+			return false
+		}
+		name = filepath.Base(clean)
+	} else {
+		name = s
+	}
+	switch name {
+	case "ksshaskpass",
+		"gnome-ssh-askpass",
+		"gnome-ssh-askpass2",
+		"gnome-ssh-askpass3",
+		"lxqt-openssh-askpass",
+		"x11-ssh-askpass",
+		"ssh-askpass",
+		"ssh-askpass-fullscreen",
+		"seahorse-ssh-askpass":
+		return true
+	default:
+		return false
+	}
+}

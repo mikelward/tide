@@ -157,8 +157,16 @@ for w in "$wrapper" "$tidewm_wrapper"; do
     name=$(basename "$w")
     check "$name points apps at tide's ssh-agent socket and askpass" \
         test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
-    check "$name leaves an existing SSH_ASKPASS alone" \
+    check "$name replaces distro ksshaskpass with tide-ssh-askpass" \
+        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name replaces distro gnome-ssh-askpass with tide-ssh-askpass" \
+        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/libexec/openssh/gnome-ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name leaves a custom SSH_ASKPASS alone" \
         test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/custom-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/bin/custom-askpass"
+    check "$name leaves a /usr/local SSH_ASKPASS alone" \
+        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/local/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/local/bin/ksshaskpass"
+    check "$name leaves an /opt SSH_ASKPASS alone" \
+        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/opt/corp/ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/opt/corp/ssh-askpass"
     check "$name stands aside for a live external SSH_AUTH_SOCK" \
         test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$ext_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$ext_sock|"
     check "$name overrides a stale disconnected external SSH_AUTH_SOCK socket file" \

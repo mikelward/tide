@@ -1550,20 +1550,22 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   `app-.service.d/tide-autostart.conf`'s `After=`). It never starts in
   KDE Plasma.
 - `tide-ssh-agent` spawns `ssh-agent -D -a $XDG_RUNTIME_DIR/tide/ssh-agent.sock`
-  with `SSH_ASKPASS` set (defaulting to `tide-ssh-askpass` if unset) and
-  `SSH_ASKPASS_REQUIRE=force` (if unset) so `ssh-add -c` confirmations
-  reach tide's prompt even in Wayland-only sessions without `DISPLAY`. It
-  waits for `ssh-agent -D`'s first stdout line (printed after `bind()`
-  and `listen()`), publishes `SSH_AUTH_SOCK` (and `SSH_ASKPASS` if unset)
-  to `systemctl --user`, preloads saved keys from the unlocked login
-  keyring, and sends `READY=1` to `$NOTIFY_SOCKET`. On stop, it unsets
-  those variables only if they still hold tide's values and removes its
-  socket.
+  with `SSH_ASKPASS` set (defaulting to `tide-ssh-askpass` when unset or
+  set to another desktop's distro askpass) and `SSH_ASKPASS_REQUIRE=force`
+  (if unset) so `ssh-add -c` confirmations reach tide's prompt even in
+  Wayland-only sessions without `DISPLAY`. It waits for `ssh-agent -D`'s
+  first stdout line (printed after `bind()` and `listen()`), publishes
+  `SSH_AUTH_SOCK` (and `SSH_ASKPASS` when unset or a distro desktop
+  askpass) to `systemctl --user`, preloads saved keys from the unlocked
+  login keyring, and sends `READY=1` to `$NOTIFY_SOCKET`. On stop, it
+  unsets or restores those variables only if they still hold tide's
+  values and removes its socket.
 - Both compositor wrappers (`bin/tide-hyprland`, `bin/tide-tidewm`) export
-  `SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/tide/ssh-agent.sock` and, when unset,
-  `SSH_ASKPASS=tide-ssh-askpass` under the same conditions, so apps
-  launched via `uwsm app` (which keeps its caller's environment) inherit
-  them even before `tide-ssh-agent.service` finishes starting.
+  `SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/tide/ssh-agent.sock` and, when unset or
+  set to a distro desktop askpass, `SSH_ASKPASS=tide-ssh-askpass` under
+  the same conditions, so apps launched via `uwsm app` (which keeps its
+  caller's environment) inherit them even before `tide-ssh-agent.service`
+  finishes starting.
 - `install/tide-setup` enables `tide-ssh-agent.service` with `reenable`,
   and never restarts it mid-session so loaded keys stay in memory.
 
@@ -1578,7 +1580,11 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   `SSH_AUTH_SOCK` and `SSH_ASKPASS` untouched. Managed work machines
   with custom or corporate SSH agents, forwarded agents, or hardware-key
   daemons keep working unchanged.
-- An existing `SSH_ASKPASS` is never overwritten.
+- Any custom `SSH_ASKPASS` (anything other than system-installed distro
+  desktop askpasses such as `/usr/bin/ksshaskpass`,
+  `/usr/libexec/openssh/gnome-ssh-askpass`, or `/usr/bin/ssh-askpass`,
+  including custom wrappers under `/usr/local`, `/opt`, or `$HOME`) is
+  never overwritten.
 
 **Keyring unlock and preload.**
 
