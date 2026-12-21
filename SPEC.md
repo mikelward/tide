@@ -1622,6 +1622,19 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   to the FIFO over stdin (`dd conv=nocreat`) so passphrases never appear
   in process arguments or logs. File-key prompts offer a **Remember
   passphrase in login keyring** checkbox when the keyring is unlocked.
+- Before showing a prompt, `tide-ssh-askpass` inspects `/proc` from its
+  parent upward (stopping at session roots such as `systemd` or `uwsm`) to
+  collect the calling process chain, an allowlisted summary of the
+  immediate caller (for `ssh`: port, key file, destination, and plain git
+  transport operations, omitting arbitrary remote commands; for `git`:
+  subcommand; for `git-remote-*`: remote name and URL with userinfo
+  secrets redacted; for `ssh-add`: key paths; otherwise the executable
+  name), its working directory, and its systemd unit or app scope.
+  `SshPrompt.qml` displays those details beside the OpenSSH prompt, and
+  `tide-ssh-askpass` appends each invocation's start, caller details, and
+  exit outcome — never passphrases or secrets — to
+  `$XDG_STATE_HOME/tide/ssh-askpass.log` (default
+  `~/.local/state/tide/ssh-askpass.log`, mode 0600, rotated at 1 MiB).
 - `tide ssh-add [--forget | --list] [KEY...]` delegates to
   `tide-ssh-askpass --save` / `--forget` / `--list`:
   - `tide ssh-add [KEY...]` runs `ssh-add` with a mode-0600 temporary

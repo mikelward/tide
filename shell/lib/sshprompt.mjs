@@ -15,6 +15,10 @@ export function validReply(path, runtimeDir) {
     return p.startsWith(prefix) && /^[A-Za-z0-9]+$/.test(p.slice(prefix.length));
 }
 
+function optionalString(value) {
+    return typeof value === "string" ? value.trim() : "";
+}
+
 // Parses a JSON request string from `qs -c tide ipc call sshprompt ask JSON`.
 // Returns {request} or {error}.
 export function parseRequest(text, runtimeDir) {
@@ -36,15 +40,63 @@ export function parseRequest(text, runtimeDir) {
     if (typeof raw.title !== "string" || typeof raw.message !== "string") {
         return { error: "refused: title and message must be strings" };
     }
+    for (const key of ["caller", "command", "directory", "unit"]) {
+        if (raw[key] !== undefined && typeof raw[key] !== "string") {
+            return { error: `refused: ${key} must be a string` };
+        }
+    }
     return {
         request: {
             reply: raw.reply,
             mode: raw.mode,
             title: raw.title,
             message: raw.message,
-            canRemember: raw.mode === "passphrase" && raw.canRemember === true
+            canRemember: raw.mode === "passphrase" && raw.canRemember === true,
+            caller: optionalString(raw.caller),
+            command: optionalString(raw.command),
+            directory: optionalString(raw.directory),
+            unit: optionalString(raw.unit)
         }
     };
+}
+
+const MAX_DETAIL_CHARS = 200;
+
+function boundDetail(value, middle) {
+    if (value.length <= MAX_DETAIL_CHARS) {
+        return value;
+    }
+    if (middle) {
+        const head = Math.floor((MAX_DETAIL_CHARS - 1) / 2);
+        const tail = MAX_DETAIL_CHARS - 1 - head;
+        return value.slice(0, head) + "…" + value.slice(value.length - tail);
+    }
+    return value.slice(0, MAX_DETAIL_CHARS - 1) + "…";
+}
+
+// Returns labeled caller-detail rows to show in SshPrompt.qml.
+export function details(request) {
+    if (!request) {
+        return [];
+    }
+    const rows = [];
+    const caller = optionalString(request.caller);
+    const command = optionalString(request.command);
+    const directory = optionalString(request.directory);
+    const unit = optionalString(request.unit);
+    if (caller !== "") {
+        rows.push({ label: "Caller", value: boundDetail(caller, false), mono: false });
+    }
+    if (command !== "" && command !== caller) {
+        rows.push({ label: "Command", value: boundDetail(command, false), mono: true });
+    }
+    if (directory !== "") {
+        rows.push({ label: "Directory", value: boundDetail(directory, true), mono: true });
+    }
+    if (unit !== "") {
+        rows.push({ label: "Unit", value: boundDetail(unit, false), mono: true });
+    }
+    return rows;
 }
 
 export function icon(request) {
