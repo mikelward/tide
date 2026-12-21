@@ -542,3 +542,96 @@ exit 1
 		t.Fatalf("ssh-keygen -Y sign unexpectedly succeeded when confirmation was denied:\n%s", out)
 	}
 }
+
+func TestPublishEnvReplacesDistroAskpassAndRestores(t *testing.T) {
+	binDir := t.TempDir()
+	askpassBin := filepath.Join(binDir, "tide-ssh-askpass")
+	if err := os.WriteFile(askpassBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envState := filepath.Join(t.TempDir(), "systemd.env")
+	systemctlBin := filepath.Join(binDir, "systemctl")
+	sysScript := fmt.Sprintf(`#!/bin/sh
+touch %q
+case "$2" in
+    show-environment)
+        cat %q
+        ;;
+    set-environment)
+        shift 2
+        for kv in "$@"; do
+            k=${kv%%=*}
+            grep -v "^${k}=" %q > %q.tmp 2>/dev/null || :
+            printf '%%s\n' "$kv" >> %q.tmp
+            mv %q.tmp %q
+        done
+        ;;
+    unset-environment)
+        shift 2
+        for k in "$@"; do
+            grep -v "^${k}=" %q > %q.tmp 2>/dev/null || :
+            mv %q.tmp %q
+        done
+        ;;
+esac
+`, envState, envState, envState, envState, envState, envState, envState, envState, envState, envState, envState)
+	if err := os.WriteFile(systemctlBin, []byte(sysScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config{
+		lookPath:     exec.LookPath,
+		askpassBin:   askpassBin,
+		systemctlBin: systemctlBin,
+	}
+	sock := filepath.Join(t.TempDir(), "ssh-agent.sock")
+
+	// 1. Pre-existing distro askpass (/usr/bin/ksshaskpass) is replaced on start
+	// and restored on shutdown.
+	if err := os.WriteFile(envState, []byte("SSH_ASKPASS=/usr/bin/ksshaskpass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var errBuf bytes.Buffer
+	setAskpass, prevAskpass := publishEnv(sock, &errBuf, cfg)
+	if !setAskpass || prevAskpass != "/usr/bin/ksshaskpass" {
+		t.Fatalf("publishEnv(ksshaskpass) = (%v, %q), want (true, /usr/bin/ksshaskpass); stderr=%s", setAskpass, prevAskpass, errBuf.String())
+	}
+	got, _ := os.ReadFile(envState)
+	if !strings.Contains(string(got), "SSH_ASKPASS="+askpassBin+"\n") {
+		t.Fatalf("expected SSH_ASKPASS replaced with %s, got:\n%s", askpassBin, got)
+	}
+
+	unpublishEnv(sock, setAskpass, prevAskpass, &errBuf, cfg)
+	gotAfter, _ := os.ReadFile(envState)
+	if !strings.Contains(string(gotAfter), "SSH_ASKPASS=/usr/bin/ksshaskpass\n") {
+		t.Fatalf("expected SSH_ASKPASS restored to /usr/bin/ksshaskpass on stop, got:\n%s", gotAfter)
+	}
+	if strings.Contains(string(gotAfter), "SSH_AUTH_SOCK=") {
+		t.Fatalf("expected SSH_AUTH_SOCK unset on stop, got:\n%s", gotAfter)
+	}
+
+	// 2. Custom SSH_ASKPASS is preserved untouched.
+	if err := os.WriteFile(envState, []byte("SSH_ASKPASS=/usr/bin/custom-askpass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	errBuf.Reset()
+	setAskpass, prevAskpass = publishEnv(sock, &errBuf, cfg)
+	if setAskpass || prevAskpass != "" {
+		t.Fatalf("publishEnv(custom) = (%v, %q), want (false, \"\")", setAskpass, prevAskpass)
+	}
+	gotCustom, _ := os.ReadFile(envState)
+	if !strings.Contains(string(gotCustom), "SSH_ASKPASS=/usr/bin/custom-askpass\n") {
+		t.Fatalf("expected custom SSH_ASKPASS untouched, got:\n%s", gotCustom)
+	}
+
+	// 3. resolveAgentAskpass replaces empty and distro askpasses, preserving custom ones.
+	if got := resolveAgentAskpass("", cfg); got != askpassBin {
+		t.Errorf("resolveAgentAskpass(\"\") = %q, want %q", got, askpassBin)
+	}
+	if got := resolveAgentAskpass("/usr/bin/ksshaskpass", cfg); got != askpassBin {
+		t.Errorf("resolveAgentAskpass(ksshaskpass) = %q, want %q", got, askpassBin)
+	}
+	if got := resolveAgentAskpass("/usr/bin/custom-askpass", cfg); got != "/usr/bin/custom-askpass" {
+		t.Errorf("resolveAgentAskpass(custom) = %q, want /usr/bin/custom-askpass", got)
+	}
+}

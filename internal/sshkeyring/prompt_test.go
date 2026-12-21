@@ -122,3 +122,43 @@ func TestExistingExternalAgent(t *testing.T) {
 		t.Errorf("ExistingExternalAgent(live external) = (%q, %v), want (%q, true)", got, ok, extSock)
 	}
 }
+
+func TestIsDistroAskpass(t *testing.T) {
+	distro := []string{
+		"/usr/bin/ksshaskpass",
+		"/usr/libexec/openssh/gnome-ssh-askpass",
+		"/usr/lib/ssh/gnome-ssh-askpass",
+		"/usr/lib/openssh/gnome-ssh-askpass2",
+		"/usr/lib/openssh/gnome-ssh-askpass3",
+		"/usr/bin/lxqt-openssh-askpass",
+		"/usr/lib/ssh/x11-ssh-askpass",
+		"/usr/bin/ssh-askpass",
+		"/bin/ssh-askpass",
+		"/usr/lib/seahorse/seahorse-ssh-askpass",
+		"ksshaskpass",
+		"gnome-ssh-askpass",
+		"ssh-askpass",
+	}
+	for _, p := range distro {
+		if !IsDistroAskpass(p) {
+			t.Errorf("IsDistroAskpass(%q) = false, want true", p)
+		}
+	}
+
+	custom := []string{
+		"",
+		"tide-ssh-askpass",
+		"/usr/local/bin/tide-ssh-askpass",
+		"/usr/local/bin/ksshaskpass",
+		"/usr/bin/custom-askpass",
+		"/opt/corp/bin/ssh-askpass",
+		"/home/user/bin/ksshaskpass",
+		"/usr/bin/../local/bin/ksshaskpass",
+		"my-askpass",
+	}
+	for _, p := range custom {
+		if IsDistroAskpass(p) {
+			t.Errorf("IsDistroAskpass(%q) = true, want false", p)
+		}
+	}
+}

@@ -200,7 +200,9 @@ aside while blueman's applet runs.
 
 `tide-ssh-agent.service` runs plain OpenSSH `ssh-agent` in tide sessions
 on `$XDG_RUNTIME_DIR/tide/ssh-agent.sock` (SPEC.md §5.7), and sets
-`SSH_ASKPASS=tide-ssh-askpass` when unset so key passphrases, security-key
+`SSH_ASKPASS=tide-ssh-askpass` (replacing distro desktop askpasses such as
+`ksshaskpass` or `gnome-ssh-askpass` while keeping any custom `SSH_ASKPASS`)
+so key passphrases, security-key
 PINs and `ssh-add -c` confirmations open tide's prompt. Each prompt shows
 the calling process chain, command, working directory and systemd unit,
 and logs invocations (never passphrases) to
