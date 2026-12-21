@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { noteOf } from "./mute.mjs";
 import {
-    MAX_ICONS, BAR_NAME, NO_MARKS, updateMarks, markedWindows, barWorkspaces, chipStyle, iconStyle, scrollTarget,
+    MAX_ICONS, BAR_NAME, NO_MARKS, parseMarks, parseFocusOrder, updateMarks, markedWindows, barWorkspaces, chipStyle, iconStyle, scrollTarget,
     workspaceOrder, barName, workspaceEvent, homeIdAfter, homeRenamed, addressClash, workspaceKey, madeOrder, hyprlandWorkspaces, resolvedEvent, NO_MODES, withMode, modeOf,
     normalizeAddress, markEvent, sameApp, visibleWorkspaces, activatedEvent, attentionOrder,
     withFocus, withoutWindow, focusRank, HOME_LAUNCH_SECONDS, NO_HOME_LAUNCHES, homeLaunched, homeLaunchWindow, windowPrompt,
@@ -1085,4 +1085,48 @@ test("addressClash detects another Hyprland 0.57 workspace holding the destinati
     assert.equal(addressClash(listed, "bar", "foo"), null, "renaming the workspace back to its own address is allowed");
     assert.equal(addressClash(listed, "baz", "qux"), null, "unused destination address is allowed");
     assert.equal(addressClash(listed, "baz", "-1338"), null, "numeric IDs are not named addresses");
+});
+
+test("parseMarks and parseFocusOrder round-trip mark state across reloads and fall back safely", () => {
+    const windows = [
+        win("a", 3, "kitty", { urgent: true }),
+        win("b", 4, "kitty"),
+    ];
+    let marks = updateMarks(NO_MARKS, {
+        type: "notified",
+        id: 1,
+        app: "kitty",
+        windows,
+        visible: new Set([1]),
+        muted: [],
+    });
+    marks = updateMarks(marks, { type: "guarded", address: "b", app: "kitty", muted: [] });
+    marks = updateMarks(marks, { type: "focused", address: "b", app: "kitty" });
+    const warned = [];
+    const warn = (m) => warned.push(m);
+    const restored = parseMarks(JSON.stringify(marks), warn);
+    assert.deepEqual(restored, marks);
+    assert.deepEqual(attentionOrder(restored, windows, []), ["a"], "only the still-standing mark survives reload");
+    assert.deepEqual(parseMarks("", warn), NO_MARKS, "empty text is cold start with no warning");
+    assert.deepEqual(warned, [], "valid and empty marks produce no warning");
+    for (const bad of ["secret", "{secret", "null", "[]", JSON.stringify({ clock: "x" }), JSON.stringify({ clock: 1, guard: [] })]) {
+        const before = warned.length;
+        assert.deepEqual(parseMarks(bad, warn), NO_MARKS, `bad marks JSON falls back to NO_MARKS: ${bad}`);
+        assert.equal(warned.length, before + 1, `logged warning for bad marks: ${bad}`);
+        assert.match(warned[warned.length - 1], /persisted attention marks/);
+        assert.doesNotMatch(warned[warned.length - 1], /secret/, "warning never includes raw persisted contents");
+    }
+    const orderWarned = [];
+    const orderWarn = (m) => orderWarned.push(m);
+    assert.deepEqual(parseFocusOrder(JSON.stringify(["a", "b"]), orderWarn), ["a", "b"]);
+    assert.deepEqual(parseFocusOrder(JSON.stringify(["a", 1, "b"]), orderWarn), ["a", "b"]);
+    assert.deepEqual(parseFocusOrder("", orderWarn), []);
+    assert.deepEqual(orderWarned, [], "valid and empty focus order produce no warning");
+    for (const bad of ["secret", "{secret", "null", "{}"]) {
+        const before = orderWarned.length;
+        assert.deepEqual(parseFocusOrder(bad, orderWarn), [], `bad focus order falls back to []: ${bad}`);
+        assert.equal(orderWarned.length, before + 1, `logged warning for bad focus order: ${bad}`);
+        assert.match(orderWarned[orderWarned.length - 1], /persisted focus order/);
+        assert.doesNotMatch(orderWarned[orderWarned.length - 1], /secret/, "warning never includes raw persisted contents");
+    }
 });
