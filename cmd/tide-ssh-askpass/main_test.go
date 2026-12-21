@@ -300,6 +300,8 @@ func testConfig(t *testing.T, busAddr, qsBin string, env map[string]string) envC
 		selfBin:    "",
 		runtimeDir: t.TempDir(),
 		homeDir:    t.TempDir(),
+		stateDir:   t.TempDir(),
+		procDir:    "",
 		timeout:    2 * time.Second,
 		getenv: func(k string) string {
 			if v, ok := env[k]; ok {
@@ -673,6 +675,10 @@ func TestShellRequestJSON(t *testing.T) {
 		Title:       "SSH key passphrase",
 		Message:     "Enter passphrase for /home/user/.ssh/id_ed25519:",
 		CanRemember: true,
+		Caller:      "git fetch → ssh",
+		Command:     "ssh git@github.com",
+		Directory:   "~/src/repo",
+		Unit:        "app-term.scope",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -681,9 +687,28 @@ func TestShellRequestJSON(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"reply", "mode", "title", "message", "canRemember"} {
+	for _, k := range []string{"reply", "mode", "title", "message", "canRemember", "caller", "command", "directory", "unit"} {
 		if _, ok := m[k]; !ok {
 			t.Errorf("missing JSON key %q in %s", k, b)
+		}
+	}
+
+	bEmpty, err := json.Marshal(shellRequest{
+		Reply:   "/run/user/1000/tide-ssh-askpass.abcd",
+		Mode:    "confirm",
+		Title:   "SSH confirmation",
+		Message: "Allow?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mEmpty map[string]any
+	if err := json.Unmarshal(bEmpty, &mEmpty); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"caller", "command", "directory", "unit"} {
+		if _, ok := mEmpty[k]; ok {
+			t.Errorf("expected empty %q to be omitted from %s", k, bEmpty)
 		}
 	}
 }

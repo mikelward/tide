@@ -201,7 +201,10 @@ aside while blueman's applet runs.
 `tide-ssh-agent.service` runs plain OpenSSH `ssh-agent` in tide sessions
 on `$XDG_RUNTIME_DIR/tide/ssh-agent.sock` (SPEC.md §5.7), and sets
 `SSH_ASKPASS=tide-ssh-askpass` when unset so key passphrases, security-key
-PINs and `ssh-add -c` confirmations open tide's prompt. When your login
+PINs and `ssh-add -c` confirmations open tide's prompt. Each prompt shows
+the calling process chain, command, working directory and systemd unit,
+and logs invocations (never passphrases) to
+`~/.local/state/tide/ssh-askpass.log`. When your login
 keyring is unlocked by PAM at login, `tide-ssh-agent` preloads keys whose
 passphrases are saved in it (sharing GNOME Keyring's `ssh-store` entries).
 Run `tide ssh-add [KEY...]` once to load a key and save its passphrase in

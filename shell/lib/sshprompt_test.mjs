@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
     validReply,
     parseRequest,
+    details,
     icon,
     buttons,
     answerLine,
@@ -24,7 +25,7 @@ describe("sshprompt", () => {
         assert.equal(validReply("/run/user/1000/tide-ssh-askpass.abcd", ""), false);
     });
 
-    it("parseRequest validates JSON, mode, reply path and remember flag", () => {
+    it("parseRequest validates JSON, mode, reply path, remember flag and caller metadata", () => {
         const ok = parseRequest(JSON.stringify({
             reply: "/run/user/1000/tide-ssh-askpass.01ab",
             mode: "passphrase",
@@ -38,8 +39,28 @@ describe("sshprompt", () => {
             mode: "passphrase",
             title: "SSH key passphrase",
             message: "Enter passphrase for /home/user/.ssh/id_ed25519:",
-            canRemember: true
+            canRemember: true,
+            caller: "",
+            command: "",
+            directory: "",
+            unit: ""
         });
+
+        const withCaller = parseRequest(JSON.stringify({
+            reply: "/run/user/1000/tide-ssh-askpass.01ab",
+            mode: "passphrase",
+            title: "SSH authentication",
+            message: "git@github.com's password:",
+            caller: "git fetch → ssh",
+            command: "ssh git@github.com",
+            directory: "~/src/repo",
+            unit: "app-term.scope"
+        }), rt);
+        assert.equal(withCaller.error, undefined);
+        assert.equal(withCaller.request.caller, "git fetch → ssh");
+        assert.equal(withCaller.request.command, "ssh git@github.com");
+        assert.equal(withCaller.request.directory, "~/src/repo");
+        assert.equal(withCaller.request.unit, "app-term.scope");
 
         // confirm mode forces canRemember off even if caller sent true.
         const confirm = parseRequest(JSON.stringify({
@@ -64,6 +85,51 @@ describe("sshprompt", () => {
             title: "t",
             message: "m"
         }), rt).error, /unknown mode/);
+        assert.match(parseRequest(JSON.stringify({
+            reply: "/run/user/1000/tide-ssh-askpass.01ab",
+            mode: "passphrase",
+            title: "t",
+            message: "m",
+            caller: 42
+        }), rt).error, /caller must be a string/);
+    });
+
+    it("details formats non-empty caller rows and omits redundant command", () => {
+        assert.deepEqual(details(null), []);
+        assert.deepEqual(details({ caller: "", command: "", directory: "", unit: "" }), []);
+        assert.deepEqual(details({
+            caller: "git fetch → ssh",
+            command: "ssh git@github.com",
+            directory: "~/src/repo",
+            unit: "app-term.scope"
+        }), [
+            { label: "Caller", value: "git fetch → ssh", mono: false },
+            { label: "Command", value: "ssh git@github.com", mono: true },
+            { label: "Directory", value: "~/src/repo", mono: true },
+            { label: "Unit", value: "app-term.scope", mono: true }
+        ]);
+        assert.deepEqual(details({
+            caller: "ssh",
+            command: "ssh",
+            directory: "",
+            unit: ""
+        }), [
+            { label: "Caller", value: "ssh", mono: false }
+        ]);
+
+        const deepDir = "~/" + "subdir/".repeat(60) + "leaf-repo";
+        const bounded = details({
+            caller: "a".repeat(300),
+            command: "",
+            directory: deepDir,
+            unit: ""
+        });
+        assert.equal(bounded[0].value.length, 200);
+        assert.ok(bounded[0].value.endsWith("…"));
+        assert.equal(bounded[1].value.length, 200);
+        assert.ok(bounded[1].value.startsWith("~/"));
+        assert.ok(bounded[1].value.includes("…"));
+        assert.ok(bounded[1].value.endsWith("/leaf-repo"));
     });
 
     it("picks icons and buttons per mode", () => {

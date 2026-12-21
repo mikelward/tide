@@ -47,11 +47,14 @@ type envConfig struct {
 	selfBin        string
 	runtimeDir     string
 	homeDir        string
+	stateDir       string
+	procDir        string
 	timeout        time.Duration
 	getenv         func(string) string
 	stdinIsTTY     func() bool
 	readTTYPass    func(prompt string, out io.Writer) (string, error)
 	parentPID      func() int
+	now            func() time.Time
 }
 
 func defaultConfig() envConfig {
@@ -73,18 +76,26 @@ func defaultConfig() envConfig {
 			timeout = time.Duration(secs) * time.Second
 		}
 	}
+	homeDir := os.Getenv("HOME")
+	stateDir := os.Getenv("XDG_STATE_HOME")
+	if stateDir == "" && homeDir != "" {
+		stateDir = filepath.Join(homeDir, ".local", "state")
+	}
 	return envConfig{
 		connectSession: func() (*dbus.Conn, error) { return dbus.ConnectSessionBus() },
 		qsBin:          qs,
 		sshAddBin:      sshAdd,
 		selfBin:        self,
 		runtimeDir:     os.Getenv("XDG_RUNTIME_DIR"),
-		homeDir:        os.Getenv("HOME"),
+		homeDir:        homeDir,
+		stateDir:       stateDir,
+		procDir:        "/proc",
 		timeout:        timeout,
 		getenv:         os.Getenv,
 		stdinIsTTY:     func() bool { return isTerminal(os.Stdin) },
 		readTTYPass:    readTTYPassphrase,
 		parentPID:      os.Getppid,
+		now:            time.Now,
 	}
 }
 
@@ -112,28 +123,39 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer, cfg envConfig) int {
+	logger := newAskpassLogger(cfg, stderr)
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help":
 			printUsage(stdout)
 			return 0
 		case "--list":
+			logger.log("start", logField{"mode", "list"})
 			if len(args) != 1 {
 				fmt.Fprintln(stderr, "tide-ssh-askpass: --list takes no arguments")
+				logger.log("end", logField{"mode", "list"}, logField{"exit", "2"}, logField{"outcome", "error"})
 				return 2
 			}
-			return runList(stdout, stderr, cfg)
+			code := runList(stdout, stderr, cfg)
+			logger.log("end", logField{"mode", "list"}, logField{"exit", strconv.Itoa(code)})
+			return code
 		case "--forget":
-			return runForget(args[1:], stdout, stderr, cfg)
+			logger.log("start", logField{"mode", "forget"})
+			code := runForget(args[1:], stdout, stderr, cfg)
+			logger.log("end", logField{"mode", "forget"}, logField{"exit", strconv.Itoa(code)})
+			return code
 		case "--save":
-			return runSave(args[1:], stdout, stderr, cfg)
+			logger.log("start", logField{"mode", "save"})
+			code := runSave(args[1:], stdout, stderr, cfg)
+			logger.log("end", logField{"mode", "save"}, logField{"exit", strconv.Itoa(code)})
+			return code
 		}
 	}
 	prompt := strings.Join(args, " ")
 	if strings.TrimSpace(prompt) == "" {
 		prompt = "Enter passphrase:"
 	}
-	return runAskpass(prompt, stdout, stderr, cfg)
+	return runAskpass(prompt, stdout, stderr, cfg, logger)
 }
 
 func printUsage(w io.Writer) {
@@ -366,47 +388,124 @@ func filteredEnv(env []string, drop ...string) []string {
 	return out
 }
 
-func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
+func getParentPID(cfg envConfig) int {
+	if cfg.parentPID != nil {
+		return cfg.parentPID()
+	}
+	return os.Getppid()
+}
+
+func askErrOutcome(err error) string {
+	switch {
+	case errors.Is(err, errInterrupted):
+		return "interrupted"
+	case errors.Is(err, errTimeout):
+		return "timeout"
+	default:
+		return "error"
+	}
+}
+
+func promptKindName(k sshkeyring.PromptKind) string {
+	switch k {
+	case sshkeyring.KindPassphrase:
+		return "passphrase"
+	case sshkeyring.KindPIN:
+		return "pin"
+	default:
+		return "other"
+	}
+}
+
+func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig, logger *askpassLogger) int {
 	askMode := cfg.getenv("SSH_ASKPASS_PROMPT")
 	nonInteractive := cfg.getenv("TIDE_SSH_ASKPASS_NONINTERACTIVE") == "1"
+	caller := inspectCaller(cfg.procDir, getParentPID(cfg), cfg.homeDir)
+
+	modeName := "passphrase"
+	kindName := ""
+	var info sshkeyring.PromptInfo
+	switch askMode {
+	case "confirm":
+		modeName = "confirm"
+	case "none":
+		modeName = "notice"
+	default:
+		info = sshkeyring.ParsePrompt(prompt)
+		kindName = promptKindName(info.Kind)
+	}
+
+	keyForLog := ""
+	if info.Kind == sshkeyring.KindPassphrase && info.KeyPath != "" {
+		keyForLog = truncateMiddleRunes(sanitizeText(shortenHome(info.KeyPath, cfg.homeDir)), maxCommandRunes)
+	}
+	logger.log("start",
+		logField{"mode", modeName},
+		logField{"kind", kindName},
+		logField{"key", keyForLog},
+		logField{"caller", caller.Chain},
+		logField{"cmd", caller.Command},
+		logField{"cwd", caller.Directory},
+		logField{"unit", caller.Unit},
+	)
+	finish := func(code int, outcome, errMsg string) int {
+		logger.log("end",
+			logField{"mode", modeName},
+			logField{"exit", strconv.Itoa(code)},
+			logField{"outcome", outcome},
+			logField{"err", errMsg},
+		)
+		return code
+	}
 
 	switch askMode {
 	case "confirm":
 		if nonInteractive {
-			fmt.Fprintln(stderr, "tide-ssh-askpass: confirmation prompt refused in non-interactive mode")
-			return 1
+			msg := "confirmation prompt refused in non-interactive mode"
+			fmt.Fprintf(stderr, "tide-ssh-askpass: %s\n", msg)
+			return finish(1, "noninteractive", msg)
 		}
 		ans, err := askShell(shellRequest{
-			Mode:    "confirm",
-			Title:   "SSH confirmation",
-			Message: strings.TrimSpace(prompt),
+			Mode:      "confirm",
+			Title:     "SSH confirmation",
+			Message:   strings.TrimSpace(prompt),
+			Caller:    caller.Chain,
+			Command:   caller.Command,
+			Directory: caller.Directory,
+			Unit:      caller.Unit,
 		}, stderr, cfg)
 		if err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-			return 1
+			return finish(1, askErrOutcome(err), err.Error())
 		}
 		if !ans.OK {
-			return 1
+			return finish(1, "denied", "")
 		}
-		return 0
+		return finish(0, "allowed", "")
 
 	case "none":
 		if nonInteractive {
-			return 0
+			return finish(0, "noninteractive", "")
 		}
 		_, err := askShell(shellRequest{
-			Mode:    "notice",
-			Title:   "SSH security key",
-			Message: strings.TrimSpace(prompt),
+			Mode:      "notice",
+			Title:     "SSH security key",
+			Message:   strings.TrimSpace(prompt),
+			Caller:    caller.Chain,
+			Command:   caller.Command,
+			Directory: caller.Directory,
+			Unit:      caller.Unit,
 		}, stderr, cfg)
 		if err != nil && !errors.Is(err, errInterrupted) {
 			fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-			return 1
+			return finish(1, askErrOutcome(err), err.Error())
 		}
-		return 0
+		if errors.Is(err, errInterrupted) {
+			return finish(0, "interrupted", "")
+		}
+		return finish(0, "closed", "")
 	}
 
-	info := sshkeyring.ParsePrompt(prompt)
 	var kr sshkeyring.Client
 	var closeKR func()
 	krUnlocked := false
@@ -446,7 +545,7 @@ func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
 							fmt.Fprintf(stderr, "tide-ssh-askpass: couldn't record cache attempt: %v\n", err)
 						}
 						fmt.Fprintln(stdout, pass)
-						return 0
+						return finish(0, "keyring", "")
 					} else if locked {
 						fmt.Fprintln(stderr, "tide-ssh-askpass: saved passphrase is in the locked login keyring")
 					}
@@ -461,14 +560,16 @@ func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
 	}
 
 	if nonInteractive {
+		var msg string
 		if cachedRejected {
-			fmt.Fprintf(stderr, "tide-ssh-askpass: saved passphrase for %s was rejected\n", info.KeyPath)
+			msg = fmt.Sprintf("saved passphrase for %s was rejected", info.KeyPath)
 		} else if allowSilentLookup {
-			fmt.Fprintf(stderr, "tide-ssh-askpass: no unlocked passphrase saved for %s\n", info.KeyPath)
+			msg = fmt.Sprintf("no unlocked passphrase saved for %s", info.KeyPath)
 		} else {
-			fmt.Fprintln(stderr, "tide-ssh-askpass: prompt skipped in non-interactive mode")
+			msg = "prompt skipped in non-interactive mode"
 		}
-		return 1
+		fmt.Fprintf(stderr, "tide-ssh-askpass: %s\n", msg)
+		return finish(1, "noninteractive", msg)
 	}
 
 	capturePath := cfg.getenv("TIDE_SSH_ASKPASS_CAPTURE")
@@ -476,16 +577,16 @@ func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
 		pass, err := cfg.readTTYPass(prompt, stderr)
 		if err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-			return 1
+			return finish(1, "error", err.Error())
 		}
 		if capturePath != "" {
 			if err := writeCapture(capturePath, pass); err != nil {
 				fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-				return 1
+				return finish(1, "error", err.Error())
 			}
 		}
 		fmt.Fprintln(stdout, pass)
-		return 0
+		return finish(0, "tty", "")
 	}
 
 	title := "SSH authentication"
@@ -507,18 +608,22 @@ func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
 		Title:       title,
 		Message:     strings.TrimSpace(prompt),
 		CanRemember: canRemember,
+		Caller:      caller.Chain,
+		Command:     caller.Command,
+		Directory:   caller.Directory,
+		Unit:        caller.Unit,
 	}, stderr, cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-		return 1
+		return finish(1, askErrOutcome(err), err.Error())
 	}
 	if !ans.OK {
-		return 1
+		return finish(1, "canceled", "")
 	}
 	if capturePath != "" {
 		if err := writeCapture(capturePath, ans.Secret); err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-askpass: %v\n", err)
-			return 1
+			return finish(1, "error", err.Error())
 		}
 	} else if ans.Remember && canRemember {
 		if err := kr.Save(info.KeyPath, ans.Secret); err != nil {
@@ -526,7 +631,7 @@ func runAskpass(prompt string, stdout, stderr io.Writer, cfg envConfig) int {
 		}
 	}
 	fmt.Fprintln(stdout, ans.Secret)
-	return 0
+	return finish(0, "answered", "")
 }
 
 // triedCacheDir holds empty marker files keyed by (parent PID, parent start
@@ -564,12 +669,7 @@ func triedCachePath(cfg envConfig, keyPath string) string {
 	if dir == "" || keyPath == "" {
 		return ""
 	}
-	ppid := 0
-	if cfg.parentPID != nil {
-		ppid = cfg.parentPID()
-	} else {
-		ppid = os.Getppid()
-	}
+	ppid := getParentPID(cfg)
 	if ppid <= 1 {
 		return ""
 	}
@@ -650,6 +750,10 @@ type shellRequest struct {
 	Title       string `json:"title"`
 	Message     string `json:"message"`
 	CanRemember bool   `json:"canRemember"`
+	Caller      string `json:"caller,omitempty"`
+	Command     string `json:"command,omitempty"`
+	Directory   string `json:"directory,omitempty"`
+	Unit        string `json:"unit,omitempty"`
 }
 
 type shellAnswer struct {
@@ -658,7 +762,10 @@ type shellAnswer struct {
 	Remember bool   `json:"remember"`
 }
 
-var errInterrupted = errors.New("interrupted")
+var (
+	errInterrupted = errors.New("interrupted")
+	errTimeout     = errors.New("timeout")
+)
 
 func makeReplyFIFO(runtimeDir string) (string, error) {
 	if runtimeDir == "" {
@@ -769,7 +876,7 @@ func askShell(req shellRequest, stderr io.Writer, cfg envConfig) (shellAnswer, e
 	case <-timer.C:
 		cancelPrompt()
 		unblock()
-		return shellAnswer{}, fmt.Errorf("no answer from the prompt in %s", cfg.timeout)
+		return shellAnswer{}, fmt.Errorf("no answer from the prompt in %s: %w", cfg.timeout, errTimeout)
 	case <-sigCh:
 		cancelPrompt()
 		unblock()

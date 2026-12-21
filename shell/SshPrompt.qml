@@ -18,6 +18,7 @@ PanelWindow {
     property bool remember: false
     readonly property bool wanted: root.current !== null
     readonly property var buttons: SshPromptLib.buttons(root.current)
+    readonly property var details: SshPromptLib.details(root.current)
 
     function openNext() {
         if (root.current !== null || root.queue.length === 0) {
@@ -183,7 +184,7 @@ PanelWindow {
     Rectangle {
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 3)
-        width: 440
+        width: 480
         height: column.implicitHeight + 40
         radius: 12
         color: Theme.surface
@@ -258,6 +259,57 @@ PanelWindow {
                 color: Theme.fg
                 font.family: Theme.font
                 font.pixelSize: 13
+            }
+
+            Rectangle {
+                visible: root.details.length > 0
+                width: parent.width
+                height: detailsColumn.implicitHeight + 16
+                radius: 8
+                color: Theme.surface2
+
+                Column {
+                    id: detailsColumn
+
+                    x: 12
+                    y: 8
+                    width: parent.width - 24
+                    spacing: 4
+
+                    Repeater {
+                        model: root.details
+
+                        Row {
+                            id: detailRow
+
+                            required property var modelData
+
+                            width: detailsColumn.width
+                            spacing: 8
+
+                            Text {
+                                width: 64
+                                textFormat: Text.PlainText
+                                text: detailRow.modelData.label
+                                color: Theme.fgDim
+                                font.family: Theme.font
+                                font.pixelSize: 12
+                            }
+
+                            Text {
+                                width: Math.max(0, detailsColumn.width - 72)
+                                wrapMode: Text.WrapAnywhere
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: detailRow.modelData.value
+                                color: Theme.fg
+                                font.family: detailRow.modelData.mono ? Theme.monoFont : Theme.font
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                }
             }
 
             Rectangle {
