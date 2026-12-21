@@ -58,6 +58,18 @@ export function focusWorkspaceName(name, lua) {
         + `else hl.dispatch(hl.dsp.focus({ workspace = ${luaString("name:" + n)} })) end end`;
 }
 
+// A Lua workspace value for `hl.dsp.*`: a positive/negative numeric ID as a
+// Lua number, or a named workspace address/name as `"name:..."`.
+function luaWorkspaceTarget(name, id) {
+    if (Number.isInteger(id) || (typeof id === "string" && /^-?\d+$/.test(id))) {
+        return String(Number(id));
+    }
+    if (typeof id === "string" && id.trim() !== "" && !/[\n\r]/.test(id)) {
+        return luaString("name:" + id);
+    }
+    return luaString("name:" + name);
+}
+
 // Name workspace `id` `name`: the shell undoing a rename of home (§6.5).
 // `id` is the workspace's key (workspaces.mjs's workspaceKey): an ID, as a
 // number or a string, or from Hyprland 0.57 a named workspace's address,
@@ -73,6 +85,24 @@ export function renameWorkspace(id, name, lua) {
         throw new Error(`not a workspace ID: ${id}`);
     }
     return `hl.dsp.workspace.rename({ workspace = ${luaString("name:" + id)}, name = ${luaString(n)} })`;
+}
+
+// Rename every part of workspace `from` to `to` under the Lua config: goes
+// through conf_workspaces.rename, which on Hyprland 0.57 migrates each part
+// to a workspace whose addressable_name matches its new name (SPEC.md §6.5).
+// On an older config without rename(), falls back to renaming each entry in
+// `parts` (`[{id, to}]`) via hl.dsp.workspace.rename.
+export function renameNamedWorkspace(from, to, parts, lua) {
+    if (!lua) {
+        throw new Error("renameNamedWorkspace is only Lua");
+    }
+    const f = workspaceName(from);
+    const t = workspaceName(to);
+    const fallbacks = (Array.isArray(parts) ? parts : [])
+        .map((p) => `hl.dispatch(${renameWorkspace(p.id, p.to, true)})`);
+    const otherwise = fallbacks.length > 0 ? ` else ${fallbacks.join("; ")}` : "";
+    return 'function() if type(conf_workspaces) == "table" and type(conf_workspaces.rename) == "function" then '
+        + `conf_workspaces.rename(${luaString(f)}, ${luaString(t)})${otherwise} end end`;
 }
 
 // Focus the window at `address` (hex, with or without 0x).
@@ -100,12 +130,15 @@ function windowAddress(address) {
 }
 
 // Move the window at `address` to the workspace named `name`, made if it's
-// new, and follow it there: the name prompt's Enter (SPEC.md §6.5).
-export function moveWindowToWorkspace(address, name, lua) {
+// new, and follow it there: the name prompt's Enter (SPEC.md §6.5). When
+// `id` is given (an existing workspace's key on Hyprland 0.57, whose
+// addressable_name may differ from its display name after a rename), it
+// selects that workspace directly.
+export function moveWindowToWorkspace(address, name, lua, id) {
     const w = windowAddress(address);
     const n = workspaceName(name);
     return lua
-        ? `hl.dsp.window.move({ workspace = ${luaString("name:" + n)}, follow = true, window = ${luaString(w)} })`
+        ? `hl.dsp.window.move({ workspace = ${luaWorkspaceTarget(n, id)}, follow = true, window = ${luaString(w)} })`
         : `movetoworkspace name:${n},${w}`;
 }
 
@@ -130,12 +163,12 @@ export function moveWindowToNamed(address, name, lua) {
 
 // Move the window at `address` to the workspace named `name` without
 // following it or focusing it: a home app's window that opened before the
-// rule sending it home was in (SPEC.md §6.5).
-export function sendWindowTo(address, name, lua) {
+// rule sending it home was in (SPEC.md §6.5). `id` as moveWindowToWorkspace.
+export function sendWindowTo(address, name, lua, id) {
     const w = windowAddress(address);
     const n = workspaceName(name);
     return lua
-        ? `hl.dsp.window.move({ workspace = ${luaString("name:" + n)}, follow = false, window = ${luaString(w)} })`
+        ? `hl.dsp.window.move({ workspace = ${luaWorkspaceTarget(n, id)}, follow = false, window = ${luaString(w)} })`
         : `movetoworkspacesilent name:${n},${w}`;
 }
 

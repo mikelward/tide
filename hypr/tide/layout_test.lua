@@ -2045,5 +2045,38 @@ test("moving a window onto an empty workspace clears arriving so a later unfloat
     eq(order_of(qs, 2), "0x102 0x101", "unfloated window 1 lands at end, not stale arriving slot")
 end)
 
+test("rename_workspace carries layout mode, options and custom tiled order across migration relayouts", function()
+    local qs, layout = fresh()
+    lay(layout, HD, "i", { 1, 2, 3 })
+    hl.active_ws = "i"
+    -- Reorder to a custom tiled order (0x102 0x103 0x101) via swaps.
+    lay(layout, HD, "i", { 2, 1, 3 })
+    lay(layout, HD, "i", { 2, 3, 1 })
+    eq(order_of(qs, "i"), "0x102 0x103 0x101", "custom tiled order before migration")
+    eq(layout.layout_msg({ area = HD, targets = {} }, "mode twocol"), true)
+    eq(layout.layout_msg({ area = HD, targets = {} }, "mfact 0.65"), true)
+    eq(layout.layout_msg({ area = HD, targets = {} }, "single 0.8"), true)
+    local saved = qs.snapshot_workspace("i")
+    -- Simulate Hyprland moving windows one by one, running relayouts on both
+    -- the old workspace and the destination workspace as each window arrives.
+    lay(layout, HD, "i", { 2, 3 })
+    lay(layout, HD, "ci", { 1 })
+    lay(layout, HD, "i", { 3 })
+    lay(layout, HD, "ci", { 1, 2 })
+    lay(layout, HD, "ci", { 1, 2, 3 })
+    local n = #hl.dispatched
+    qs.rename_workspace("i", "ci", saved)
+    eq(qs.mode("i"), nil, "old workspace key dropped")
+    eq(qs.mode("ci"), "twocol", "mode carried to new key")
+    eq(hl.dispatched[n + 1].kind, "event", "dispatched an event")
+    eq(hl.dispatched[n + 1].arg, "tide-layout>>ci,twocol", "announced on the new key")
+    -- Relayout on the destination with Hyprland's arrival order restores the
+    -- saved custom order, and a second relayout keeps it.
+    lay(layout, HD, "ci", { 1, 2, 3 })
+    eq(order_of(qs, "ci"), "0x102 0x103 0x101", "custom master and tiled order preserved after migration relayout")
+    lay(layout, HD, "ci", { 1, 2, 3 })
+    eq(order_of(qs, "ci"), "0x102 0x103 0x101", "custom order stays put on subsequent relayouts")
+end)
+
 print(string.format("%d passed, %d failed", passed, failures))
 os.exit(failures == 0 and 0 or 1)

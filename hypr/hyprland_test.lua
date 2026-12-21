@@ -94,8 +94,14 @@ local function helper(name)
 end
 for _, n in ipairs({ "cycle_next", "cycle_prev", "last_mode", "toggle_monocle", "grow", "shrink",
                      "add_master", "remove_master", "swap_with_master", "focus", "move",
-                     "focus_side", "move_side", "focus_vertical", "move_vertical", "drag_press", "drag_release" }) do
+                     "focus_side", "move_side", "focus_vertical", "move_vertical", "rename_workspace",
+                     "drag_press", "drag_release" }) do
     M[n] = helper(n)
+end
+function M.snapshot_workspace(id)
+    local snap = { snap_of = id }
+    table.insert(M.calls, { "snapshot_workspace", id })
+    return snap
 end
 function M.setup(opts) M.setup_opts = opts end
 _G.fake_layout = M
@@ -4340,6 +4346,156 @@ test("app() and files binding shell-quote single quotes in terminal_app and HOME
     local files_cmd = unlogged(bind("SUPER + E").target.args)
     truthy(term_cmd:find("'it'\\''s'", 1, true), "terminal_app single quote escaped: " .. tostring(term_cmd))
     truthy(files_cmd:find("xdg-open '" .. tmp .. "'", 1, true), "HOME quoted: " .. tostring(files_cmd))
+end)
+
+test("renamed Hyprland 0.57 workspaces are selected by addressable_name, preferring occupied over empty duplicates", function()
+    load({ workspaces = STANDING, span = FAKE_SPAN })
+    S.monitor_list = { { id = 0, name = "eDP-1" } }
+    S.active_monitor = { name = "eDP-1" }
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 1, monitor = { name = "eDP-1" } },
+        { addressable_name = "ci", name = "ci", windows = 0, monitor = { name = "eDP-1" } },
+        { addressable_name = "i", name = "ci", windows = 2, monitor = { name = "eDP-1" } },
+    }
+    S.active_workspace = S.workspace_list[1]
+    S.dispatched = {}
+    conf_workspaces.go("ci")
+    eq("focus name:i", targets(S.dispatched), "go resolves renamed workspace to its addressable_name")
+    S.dispatched = {}
+    conf_workspaces.move("0xabc", "ci", true)
+    eq("window.move name:i", targets(S.dispatched), "move resolves renamed workspace to its addressable_name")
+    -- Two monitors: each renamed part resolves to its own addressable_name.
+    two_monitors()
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 1, monitor = { name = "eDP-1" } },
+        { addressable_name = "i", name = "ci", windows = 1, monitor = { name = "eDP-1" } },
+        { addressable_name = "i@DP-2", name = "ci@DP-2", windows = 1, monitor = { name = "DP-2" } },
+    }
+    S.dispatched = {}
+    conf_workspaces.go("ci")
+    eq("focus name:i@DP-2, focus name:i", targets(S.dispatched), "spanning go resolves each part's addressable_name")
+end)
+
+test("conf_workspaces.rename migrates Hyprland 0.57 workspaces so addressable_name matches the new name", function()
+    load({ workspaces = STANDING, span = FAKE_SPAN, layout = FAKE_LAYOUT })
+    two_monitors()
+    local w1 = { address = "0x1", workspace = { addressable_name = "i", name = "ci_old" }, monitor = { name = "eDP-1" } }
+    local w2 = { address = "0x2", workspace = { addressable_name = "i@DP-2", name = "ci_old@DP-2" }, monitor = { name = "DP-2" } }
+    local other = { address = "0x3", workspace = { addressable_name = "in", name = "in" }, monitor = { name = "eDP-1" } }
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 1, active = false, monitor = { name = "eDP-1" } },
+        { addressable_name = "i", name = "ci_old", windows = 1, active = true, monitor = { name = "eDP-1" } },
+        { addressable_name = "i@DP-2", name = "ci_old@DP-2", windows = 1, active = true, monitor = { name = "DP-2" } },
+    }
+    S.window_list = { w1, w2, other }
+    S.active_window = w1
+    S.active_workspace = S.workspace_list[2]
+    fire("workspace.active", S.workspace_list[2])
+    S.dispatched = {}
+    fake_layout.calls = {}
+    conf_workspaces.rename("ci_old", "ci")
+    eq("window.move name:ci, window.move name:ci@DP-2, focus name:ci@DP-2, layout nil, focus name:ci, layout nil, focus address:0x1",
+        targets(S.dispatched), "windows move silently, active parts switch and refresh focused-last, active window keeps focus")
+    eq("address:0x1", S.dispatched[1].args.window)
+    eq(false, S.dispatched[1].args.follow)
+    eq("address:0x2", S.dispatched[2].args.window)
+    eq(false, S.dispatched[2].args.follow)
+    eq("refresh", S.dispatched[4].args)
+    eq("refresh", S.dispatched[6].args)
+    eq("snapshot_workspace", fake_layout.calls[1][1], "snapshot taken before moves for main part")
+    eq("i", fake_layout.calls[1][2])
+    eq("snapshot_workspace", fake_layout.calls[2][1], "snapshot taken before moves for second monitor part")
+    eq("i@DP-2", fake_layout.calls[2][2])
+    eq("rename_workspace", fake_layout.calls[3][1], "layout state restored after moves for main part")
+    eq("i", fake_layout.calls[3][2])
+    eq("ci", fake_layout.calls[3][3])
+    eq("i", fake_layout.calls[3][4].snap_of)
+    eq("rename_workspace", fake_layout.calls[4][1], "layout state restored after moves for second monitor part")
+    eq("i@DP-2", fake_layout.calls[4][2])
+    eq("ci@DP-2", fake_layout.calls[4][3])
+    eq("i@DP-2", fake_layout.calls[4][4].snap_of)
+    -- Workspace history updates to the new name so Super+Tab from home goes to ci.
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 1, monitor = { name = "eDP-1" } },
+        { addressable_name = "ci", name = "ci", windows = 1, monitor = { name = "eDP-1" } },
+    }
+    S.active_workspace = S.workspace_list[1]
+    S.dispatched = {}
+    run("SUPER + Tab")
+    eq("focus name:ci@DP-2, focus name:ci", targets(S.dispatched), "Super+Tab follows the renamed name")
+end)
+
+test("conf_workspaces.rename rejects colliding with another workspace's addressable_name", function()
+    load({ workspaces = STANDING, span = FAKE_SPAN, layout = FAKE_LAYOUT })
+    S.monitor_list = { { id = 0, name = "eDP-1" } }
+    S.active_monitor = { name = "eDP-1" }
+    -- Workspace externally renamed from foo to bar still owns address foo.
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 0, monitor = { name = "eDP-1" } },
+        { addressable_name = "foo", name = "bar", windows = 1, monitor = { name = "eDP-1" } },
+        { addressable_name = "baz", name = "baz", windows = 1, active = true, monitor = { name = "eDP-1" } },
+    }
+    S.window_list = {
+        { address = "0x1", workspace = { addressable_name = "foo", name = "bar" } },
+        { address = "0x2", workspace = { addressable_name = "baz", name = "baz" } },
+    }
+    S.dispatched = {}
+    S.notifications = {}
+    fake_layout.calls = {}
+    conf_workspaces.rename("baz", "foo")
+    eq(0, #S.dispatched, "no windows moved or workspaces switched on destination address clash")
+    eq(0, #fake_layout.calls, "no layout state transferred on destination address clash")
+    eq(1, #S.notifications, "error reported")
+    truthy(S.notifications[1].text:find("bar", 1, true), "names the colliding workspace")
+end)
+
+test("conf_workspaces.rename restores focus when only an unfocused monitor shows the renamed workspace", function()
+    load({ workspaces = STANDING, span = FAKE_SPAN, layout = FAKE_LAYOUT })
+    two_monitors()
+    local focused_win = { address = "0x1", workspace = { addressable_name = "in", name = "in" }, monitor = { name = "eDP-1" } }
+    local other_win = { address = "0x2", workspace = { addressable_name = "old@DP-2", name = "old@DP-2" }, monitor = { name = "DP-2" } }
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 1, active = true, monitor = { name = "eDP-1" } },
+        { addressable_name = "old@DP-2", name = "old@DP-2", windows = 1, active = true, monitor = { name = "DP-2" } },
+    }
+    S.window_list = { focused_win, other_win }
+    S.active_window = focused_win
+    S.active_workspace = S.workspace_list[1]
+    S.dispatched = {}
+    conf_workspaces.rename("old", "new")
+    eq("window.move name:new@DP-2, focus name:new@DP-2, layout nil, focus address:0x1",
+        targets(S.dispatched), "restores focus to the originally focused window on eDP-1")
+    -- With no focused window on eDP-1, restores monitor focus to eDP-1.
+    S.active_window = nil
+    S.dispatched = {}
+    conf_workspaces.rename("old", "new")
+    eq("focus", S.dispatched[4].dsp, "restores monitor focus")
+    eq("eDP-1", S.dispatched[4].args.monitor, "returns focus to eDP-1")
+end)
+
+test("conf_workspaces.rename renames in place before Hyprland 0.57 and reloads home rules when renaming home", function()
+    load({ workspaces = STANDING, span = FAKE_SPAN })
+    S.monitor_list = { { id = 0, name = "eDP-1" } }
+    S.active_monitor = { name = "eDP-1" }
+    -- Pre-0.57 workspace (no addressable_name): uses hl.dsp.workspace.rename directly.
+    S.workspace_list = {
+        { id = -1338, name = "in", windows = 0, monitor = { name = "eDP-1" } },
+        { id = -1339, name = "i", windows = 1, monitor = { name = "eDP-1" } },
+    }
+    S.dispatched = {}
+    conf_workspaces.rename("i", "ci")
+    eq("workspace.rename -1339", targets(S.dispatched), "pre-0.57 renames by numeric ID")
+    eq("ci", S.dispatched[1].args.name)
+    -- Renaming home on 0.57 reloads tide-workspaces.lua first so the old home rule turns off.
+    S.workspace_list = {
+        { addressable_name = "in", name = "in", windows = 0, active = true, monitor = { name = "eDP-1" } },
+    }
+    write(TIDE_WORKSPACES, [[return { home = "inbox", standing = { "inbox", "re" }, in_apps = {} }]])
+    S.dispatched = {}
+    conf_workspaces.rename("in", "inbox")
+    eq(false, S.workspace_rules["name:in"].enabled, "old home rule disabled before migrating")
+    eq(true, S.workspace_rules["name:inbox"].enabled, "new home rule enabled")
+    eq("focus name:inbox", targets(S.dispatched), "active empty home switches to new home")
 end)
 
 os.execute("rm -rf '" .. tmp .. "'")

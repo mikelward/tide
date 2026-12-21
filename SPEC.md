@@ -2062,7 +2062,13 @@ in how long they last and what stays visible:
   of its name for inline renaming, and the launcher's **Rename workspace**
   action renames the current workspace (standing or ad-hoc, on Hyprland,
   tidewm/tidesway, or Plasma) through the name prompt, refusing invalid or
-  colliding names while allowing case-only renames.
+  colliding names while allowing case-only renames. On Hyprland 0.57+,
+  `hl.dsp.workspace.rename` leaves a workspace's `addressable_name` at its
+  original name while `name:` selectors match `addressable_name` alone; so
+  tide renames by migrating each monitor part's windows and layout state to
+  a workspace with the new `addressable_name` (`conf_workspaces.rename`),
+  and resolves display names to `addressable_name` when switching or moving
+  windows so externally or previously renamed workspaces stay reachable.
 - Any workspace can list apps that start and open there, in
   `workspaceSettings`' `startApps` (§16). Top-level `inApps` stays as a
   fallback for home when home's own `startApps` isn't set (excluding any

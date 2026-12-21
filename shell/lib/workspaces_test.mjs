@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { noteOf } from "./mute.mjs";
 import {
     MAX_ICONS, BAR_NAME, NO_MARKS, updateMarks, markedWindows, barWorkspaces, chipStyle, iconStyle, scrollTarget,
-    workspaceOrder, barName, workspaceEvent, homeIdAfter, homeRenamed, workspaceKey, madeOrder, hyprlandWorkspaces, resolvedEvent, NO_MODES, withMode, modeOf,
+    workspaceOrder, barName, workspaceEvent, homeIdAfter, homeRenamed, addressClash, workspaceKey, madeOrder, hyprlandWorkspaces, resolvedEvent, NO_MODES, withMode, modeOf,
     normalizeAddress, markEvent, sameApp, visibleWorkspaces, activatedEvent, attentionOrder,
     withFocus, withoutWindow, focusRank, HOME_LAUNCH_SECONDS, NO_HOME_LAUNCHES, homeLaunched, homeLaunchWindow, windowPrompt,
 } from "./workspaces.mjs";
@@ -1073,3 +1073,16 @@ test("urgent icons leave extra right clearance for the maximized corner mark and
     assert.equal(iconless.fill, "surface");
 });
 
+test("addressClash detects another Hyprland 0.57 workspace holding the destination address", () => {
+    const listed = [
+        { id: "foo", name: "bar" },
+        { id: "foo@DP-2", name: "bar@DP-2" },
+        { id: "baz", name: "baz" },
+        { id: "-1338", name: "old" },
+        { id: "special:minimized:foo", name: "special:minimized:foo" },
+    ];
+    assert.equal(addressClash(listed, "baz", "foo"), "bar", "catches externally renamed workspace holding foo");
+    assert.equal(addressClash(listed, "bar", "foo"), null, "renaming the workspace back to its own address is allowed");
+    assert.equal(addressClash(listed, "baz", "qux"), null, "unused destination address is allowed");
+    assert.equal(addressClash(listed, "baz", "-1338"), null, "numeric IDs are not named addresses");
+});

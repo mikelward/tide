@@ -1604,5 +1604,38 @@ test("a late grant_or_recent timer does not steal focus after user input even if
     eq(#S.dispatched, 0, "canceled by user input before late timer fired")
 end)
 
+test("restoring a minimized window resolves a renamed Hyprland 0.57 workspace by addressable_name", function()
+    local m = load()
+    hl.get_workspaces = function()
+        return {
+            { addressable_name = "ci", name = "ci", windows = 0 },
+            { addressable_name = "i", name = "ci", windows = 1 },
+        }
+    end
+    local w = minimized(history(window("kitty"), 1), "ci")
+    S.windows = { w }
+    S.dispatched = {}
+    m.focus_recent("kitty")
+    restored(S.dispatched, w, "i")
+end)
+
+test("restoring a minimized window logs when hl.get_workspaces fails before falling back", function()
+    local m = load()
+    hl.get_workspaces = function() error("ipc down") end
+    local w = minimized(history(window("kitty"), 1), "ci")
+    S.windows = { w }
+    S.dispatched = {}
+    S.logged = {}
+    m.focus_recent("kitty")
+    restored(S.dispatched, w, "ci")
+    local saw_err = false
+    for _, line in ipairs(S.logged) do
+        if line:find("couldn't list workspaces", 1, true) and line:find("ipc down", 1, true) then
+            saw_err = true
+        end
+    end
+    eq(saw_err, true, "logged workspace lookup failure before fallback")
+end)
+
 io.write(string.format("focus_test.lua: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

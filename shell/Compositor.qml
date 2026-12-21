@@ -124,12 +124,31 @@ Singleton {
         root.tidewmCommand(Tw.focusCommand(address), `focus window ${address}`);
     }
 
+    // The existing regular Hyprland workspace key (address on 0.57+, ID before)
+    // currently displaying `name`, preferring one with windows if duplicated,
+    // or undefined when none exists yet.
+    function workspaceTarget(name) {
+        let found = null;
+        let foundHasWindows = false;
+        for (const w of root.workspaces) {
+            if (w.name !== name || String(w.name ?? "").startsWith("special:")) {
+                continue;
+            }
+            const hasWindows = root.windows.some(win => win.workspace === w.id);
+            if (found === null || (hasWindows && !foundHasWindows)) {
+                found = w.id;
+                foundHasWindows = hasWindows;
+            }
+        }
+        return found ?? undefined;
+    }
+
     // Moves the window at `address` to the workspace named `name`, and
     // focuses it there, as a minimized one is brought back (§6.7).
     function moveWindowTo(address, name, why) {
         root.said(`move ${address} to workspace ${name}, following it`, why);
         if (!root.tidewm) {
-            Hyprland.dispatch(Dispatch.moveWindowToWorkspace(address, name, Hyprland.usingLua));
+            Hyprland.dispatch(Dispatch.moveWindowToWorkspace(address, name, Hyprland.usingLua, root.workspaceTarget(name)));
             return;
         }
         root.tidewmCommand(Tw.moveAndFocusCommand(address, name), `move window ${address} to workspace ${JSON.stringify(name)}`);
@@ -140,7 +159,7 @@ Singleton {
     function sendWindowTo(address, name, why) {
         root.said(`move ${address} to workspace ${name}`, why);
         if (!root.tidewm) {
-            Hyprland.dispatch(Dispatch.sendWindowTo(address, name, Hyprland.usingLua));
+            Hyprland.dispatch(Dispatch.sendWindowTo(address, name, Hyprland.usingLua, root.workspaceTarget(name)));
             return;
         }
         root.tidewmCommand(Tw.sendCommand(address, name), `send window ${address} to workspace ${JSON.stringify(name)}`);
@@ -262,10 +281,18 @@ Singleton {
             }
             return;
         }
+        const parts = [];
         for (const w of root.workspaces) {
             const next = Span.renamedPart(w.name, from, to);
             if (next !== null && next !== w.name) {
-                root.renameWorkspace(w.id, w.name, next);
+                parts.push({ id: w.id, from: w.name, to: next });
+            }
+        }
+        if (Hyprland.usingLua) {
+            Hyprland.dispatch(Dispatch.renameNamedWorkspace(from, to, parts, true));
+        } else {
+            for (const p of parts) {
+                root.renameWorkspace(p.id, p.from, p.to);
             }
         }
         for (const win of root.windows) {
