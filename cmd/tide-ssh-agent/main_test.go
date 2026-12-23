@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -348,13 +349,15 @@ esac
 	}()
 
 	runDir := t.TempDir()
+	homeDir := t.TempDir()
 	expectedSock := sshkeyring.SocketPath(runDir)
 
 	// Start tide-ssh-agent as a child process so we can send SIGTERM cleanly.
 	var errBuf bytes.Buffer
 	cmd := exec.Command(agentBin)
 	cmd.Stderr = &errBuf
-	cmd.Env = append(filteredEnv(os.Environ(), "SSH_AUTH_SOCK", "SSH_ASKPASS", "TIDE_SSH_AGENT", "XDG_RUNTIME_DIR", "NOTIFY_SOCKET"),
+	cmd.Env = append(filteredEnv(os.Environ(), "HOME", "SSH_AUTH_SOCK", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "TIDE_SSH_AGENT", "XDG_RUNTIME_DIR", "NOTIFY_SOCKET"),
+		"HOME="+homeDir,
 		"XDG_RUNTIME_DIR="+runDir,
 		"NOTIFY_SOCKET="+notifySock,
 		"TIDE_SSH_ASKPASS_BIN="+askpassBin,
@@ -374,13 +377,16 @@ esac
 		t.Fatalf("timed out waiting for READY=1; stderr:\n%s", errBuf.String())
 	}
 
-	// Verify systemd env has SSH_AUTH_SOCK and SSH_ASKPASS.
+	// Verify systemd env has SSH_AUTH_SOCK, SSH_ASKPASS, and SSH_ASKPASS_REQUIRE=force.
 	envData, _ := os.ReadFile(envState)
 	if !strings.Contains(string(envData), "SSH_AUTH_SOCK="+expectedSock) {
 		t.Errorf("systemd env missing SSH_AUTH_SOCK=%s:\n%s", expectedSock, envData)
 	}
 	if !strings.Contains(string(envData), "SSH_ASKPASS="+askpassBin) {
 		t.Errorf("systemd env missing SSH_ASKPASS:\n%s", envData)
+	}
+	if !strings.Contains(string(envData), "SSH_ASKPASS_REQUIRE=force\n") {
+		t.Errorf("systemd env missing SSH_ASKPASS_REQUIRE=force:\n%s", envData)
 	}
 
 	// Verify goodKey was preloaded into the real ssh-agent (and badKey didn't block!).
@@ -406,7 +412,7 @@ esac
 		t.Errorf("socket %s should be removed on shutdown", expectedSock)
 	}
 	envAfter, _ := os.ReadFile(envState)
-	if strings.Contains(string(envAfter), "SSH_AUTH_SOCK=") || strings.Contains(string(envAfter), "SSH_ASKPASS=") {
+	if strings.Contains(string(envAfter), "SSH_AUTH_SOCK=") || strings.Contains(string(envAfter), "SSH_ASKPASS=") || strings.Contains(string(envAfter), "SSH_ASKPASS_REQUIRE=") {
 		t.Errorf("systemd env not cleaned up on stop:\n%s", envAfter)
 	}
 	if !strings.Contains(errBuf.String(), "couldn't preload "+badKey) {
@@ -480,6 +486,7 @@ exit 1
 	}()
 
 	runDir := t.TempDir()
+	homeDir := t.TempDir()
 	sock := sshkeyring.SocketPath(runDir)
 
 	var errBuf bytes.Buffer
@@ -487,7 +494,8 @@ exit 1
 	cmd.Stderr = &errBuf
 	// Crucially omit DISPLAY and SSH_ASKPASS_REQUIRE to match a Wayland-only
 	// session without XWayland.
-	cmd.Env = append(filteredEnv(os.Environ(), "DISPLAY", "SSH_AUTH_SOCK", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "TIDE_SSH_AGENT", "XDG_RUNTIME_DIR", "NOTIFY_SOCKET", "DBUS_SESSION_BUS_ADDRESS"),
+	cmd.Env = append(filteredEnv(os.Environ(), "HOME", "DISPLAY", "SSH_AUTH_SOCK", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "TIDE_SSH_AGENT", "XDG_RUNTIME_DIR", "NOTIFY_SOCKET", "DBUS_SESSION_BUS_ADDRESS"),
+		"HOME="+homeDir,
 		"XDG_RUNTIME_DIR="+runDir,
 		"NOTIFY_SOCKET="+notifySock,
 		"TIDE_SSH_ASKPASS_BIN="+askpassBin,
@@ -587,44 +595,69 @@ esac
 	sock := filepath.Join(t.TempDir(), "ssh-agent.sock")
 
 	// 1. Pre-existing distro askpass (/usr/bin/ksshaskpass) is replaced on start
-	// and restored on shutdown.
+	// alongside SSH_ASKPASS_REQUIRE=force, and restored/unset on shutdown.
 	if err := os.WriteFile(envState, []byte("SSH_ASKPASS=/usr/bin/ksshaskpass\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var errBuf bytes.Buffer
-	setAskpass, prevAskpass := publishEnv(sock, &errBuf, cfg)
-	if !setAskpass || prevAskpass != "/usr/bin/ksshaskpass" {
-		t.Fatalf("publishEnv(ksshaskpass) = (%v, %q), want (true, /usr/bin/ksshaskpass); stderr=%s", setAskpass, prevAskpass, errBuf.String())
+	setAskpass, prevAskpass, setAskpassRequire := publishEnv(sock, &errBuf, cfg)
+	if !setAskpass || prevAskpass != "/usr/bin/ksshaskpass" || !setAskpassRequire {
+		t.Fatalf("publishEnv(ksshaskpass) = (%v, %q, %v), want (true, /usr/bin/ksshaskpass, true); stderr=%s", setAskpass, prevAskpass, setAskpassRequire, errBuf.String())
 	}
 	got, _ := os.ReadFile(envState)
 	if !strings.Contains(string(got), "SSH_ASKPASS="+askpassBin+"\n") {
 		t.Fatalf("expected SSH_ASKPASS replaced with %s, got:\n%s", askpassBin, got)
 	}
+	if !strings.Contains(string(got), "SSH_ASKPASS_REQUIRE=force\n") {
+		t.Fatalf("expected SSH_ASKPASS_REQUIRE=force, got:\n%s", got)
+	}
 
-	unpublishEnv(sock, setAskpass, prevAskpass, &errBuf, cfg)
+	unpublishEnv(sock, setAskpass, prevAskpass, setAskpassRequire, &errBuf, cfg)
 	gotAfter, _ := os.ReadFile(envState)
 	if !strings.Contains(string(gotAfter), "SSH_ASKPASS=/usr/bin/ksshaskpass\n") {
 		t.Fatalf("expected SSH_ASKPASS restored to /usr/bin/ksshaskpass on stop, got:\n%s", gotAfter)
 	}
-	if strings.Contains(string(gotAfter), "SSH_AUTH_SOCK=") {
-		t.Fatalf("expected SSH_AUTH_SOCK unset on stop, got:\n%s", gotAfter)
+	if strings.Contains(string(gotAfter), "SSH_AUTH_SOCK=") || strings.Contains(string(gotAfter), "SSH_ASKPASS_REQUIRE=") {
+		t.Fatalf("expected SSH_AUTH_SOCK and SSH_ASKPASS_REQUIRE unset on stop, got:\n%s", gotAfter)
 	}
 
-	// 2. Custom SSH_ASKPASS is preserved untouched.
+	// 2. Pre-existing SSH_ASKPASS_REQUIRE is preserved on start and not unset on stop.
+	if err := os.WriteFile(envState, []byte("SSH_ASKPASS_REQUIRE=prefer\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	errBuf.Reset()
+	setAskpass, prevAskpass, setAskpassRequire = publishEnv(sock, &errBuf, cfg)
+	if !setAskpass || prevAskpass != "" || setAskpassRequire {
+		t.Fatalf("publishEnv(existing require) = (%v, %q, %v), want (true, \"\", false)", setAskpass, prevAskpass, setAskpassRequire)
+	}
+	gotPref, _ := os.ReadFile(envState)
+	if !strings.Contains(string(gotPref), "SSH_ASKPASS_REQUIRE=prefer\n") {
+		t.Fatalf("expected SSH_ASKPASS_REQUIRE=prefer preserved, got:\n%s", gotPref)
+	}
+	unpublishEnv(sock, setAskpass, prevAskpass, setAskpassRequire, &errBuf, cfg)
+	gotPrefAfter, _ := os.ReadFile(envState)
+	if !strings.Contains(string(gotPrefAfter), "SSH_ASKPASS_REQUIRE=prefer\n") {
+		t.Fatalf("expected SSH_ASKPASS_REQUIRE=prefer preserved on stop, got:\n%s", gotPrefAfter)
+	}
+
+	// 3. Custom SSH_ASKPASS is preserved untouched and SSH_ASKPASS_REQUIRE is left unset.
 	if err := os.WriteFile(envState, []byte("SSH_ASKPASS=/usr/bin/custom-askpass\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	errBuf.Reset()
-	setAskpass, prevAskpass = publishEnv(sock, &errBuf, cfg)
-	if setAskpass || prevAskpass != "" {
-		t.Fatalf("publishEnv(custom) = (%v, %q), want (false, \"\")", setAskpass, prevAskpass)
+	setAskpass, prevAskpass, setAskpassRequire = publishEnv(sock, &errBuf, cfg)
+	if setAskpass || prevAskpass != "" || setAskpassRequire {
+		t.Fatalf("publishEnv(custom) = (%v, %q, %v), want (false, \"\", false)", setAskpass, prevAskpass, setAskpassRequire)
 	}
 	gotCustom, _ := os.ReadFile(envState)
 	if !strings.Contains(string(gotCustom), "SSH_ASKPASS=/usr/bin/custom-askpass\n") {
 		t.Fatalf("expected custom SSH_ASKPASS untouched, got:\n%s", gotCustom)
 	}
+	if strings.Contains(string(gotCustom), "SSH_ASKPASS_REQUIRE=") {
+		t.Fatalf("expected SSH_ASKPASS_REQUIRE unset with custom SSH_ASKPASS, got:\n%s", gotCustom)
+	}
 
-	// 3. resolveAgentAskpass replaces empty and distro askpasses, preserving custom ones.
+	// 4. resolveAgentAskpass replaces empty and distro askpasses, preserving custom ones.
 	if got := resolveAgentAskpass("", cfg); got != askpassBin {
 		t.Errorf("resolveAgentAskpass(\"\") = %q, want %q", got, askpassBin)
 	}
@@ -633,5 +666,221 @@ esac
 	}
 	if got := resolveAgentAskpass("/usr/bin/custom-askpass", cfg); got != "/usr/bin/custom-askpass" {
 		t.Errorf("resolveAgentAskpass(custom) = %q, want /usr/bin/custom-askpass", got)
+	}
+}
+
+func TestPreloadUnencryptedDefaultKeysWithLockedKeyring(t *testing.T) {
+	if _, err := exec.LookPath("ssh-agent"); err != nil {
+		t.Skip("ssh-agent not installed")
+	}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen not installed")
+	}
+	if _, err := exec.LookPath("ssh-add"); err != nil {
+		t.Skip("ssh-add not installed")
+	}
+
+	addr, fk := startFakeKeyring(t)
+	fk.locked = true
+
+	homeDir := t.TempDir()
+	sshDir := filepath.Join(homeDir, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plainKey := filepath.Join(sshDir, "id_ed25519")
+	encKey := filepath.Join(sshDir, "id_rsa")
+	badPermKey := filepath.Join(sshDir, "id_ecdsa")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", plainKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen plain: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "rsa", "-b", "2048", "-N", "secret", "-f", encKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen enc: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ecdsa", "-N", "", "-f", badPermKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen badperm: %v\n%s", err, out)
+	}
+	if err := os.Chmod(badPermKey, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a real ssh-agent on a temp socket.
+	sock := filepath.Join(t.TempDir(), "agent.sock")
+	agent := exec.Command("ssh-agent", "-D", "-a", sock)
+	stdout, err := agent.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = agent.Process.Kill()
+		_ = agent.Wait()
+	}()
+	buf := make([]byte, 256)
+	if _, err := stdout.Read(buf); err != nil {
+		t.Fatalf("waiting for ssh-agent ready: %v", err)
+	}
+
+	cfg := config{
+		connectSession: func() (*dbus.Conn, error) {
+			c, err := dbus.Dial(addr)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.Auth(nil); err != nil {
+				_ = c.Close()
+				return nil, err
+			}
+			if err := c.Hello(); err != nil {
+				_ = c.Close()
+				return nil, err
+			}
+			return c, nil
+		},
+		lookPath: exec.LookPath,
+		getenv: func(k string) string {
+			if k == "HOME" {
+				return homeDir
+			}
+			return ""
+		},
+		sshAddBin:      "ssh-add",
+		askpassBin:     "false",
+		preloadTimeout: 5 * time.Second,
+	}
+
+	var errBuf bytes.Buffer
+	preloadKeys(sock, &errBuf, cfg)
+
+	listCmd := exec.Command("ssh-add", "-L")
+	listCmd.Env = append(filteredEnv(os.Environ(), "SSH_AUTH_SOCK"), "SSH_AUTH_SOCK="+sock)
+	listOut, err := listCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ssh-add -L failed: %v\n%s\nstderr:\n%s", err, listOut, errBuf.String())
+	}
+	plainPub, _ := os.ReadFile(plainKey + ".pub")
+	encPub, _ := os.ReadFile(encKey + ".pub")
+	if !strings.Contains(string(listOut), strings.Fields(string(plainPub))[1]) {
+		t.Errorf("unencrypted default key was not preloaded; ssh-add -L:\n%s\nstderr:\n%s", listOut, errBuf.String())
+	}
+	if strings.Contains(string(listOut), strings.Fields(string(encPub))[1]) {
+		t.Errorf("encrypted default key should not be loaded; ssh-add -L:\n%s", listOut)
+	}
+	if strings.Contains(errBuf.String(), "couldn't preload default key "+encKey) {
+		t.Errorf("encrypted default key should skip quietly without warning:\n%s", errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "couldn't preload default key "+badPermKey) {
+		t.Errorf("expected warning for bad-permission default key in stderr:\n%s", errBuf.String())
+	}
+}
+
+func TestPreloadDefaultKeysHasIndependentTimeout(t *testing.T) {
+	if _, err := exec.LookPath("ssh-agent"); err != nil {
+		t.Skip("ssh-agent not installed")
+	}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen not installed")
+	}
+	if _, err := exec.LookPath("ssh-add"); err != nil {
+		t.Skip("ssh-add not installed")
+	}
+
+	addr, fk := startFakeKeyring(t)
+
+	homeDir := t.TempDir()
+	sshDir := filepath.Join(homeDir, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	savedKey := filepath.Join(t.TempDir(), "id_saved")
+	plainKey := filepath.Join(sshDir, "id_ed25519")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "pass", "-f", savedKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen saved: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", plainKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen plain: %v\n%s", err, out)
+	}
+	fk.put(savedKey, "pass")
+	// Also give the unencrypted default key a stale keyring entry to verify
+	// a failed keyring preload does not mark it seen and block default preload.
+	fk.put(plainKey, "stale-pass")
+
+	sock := filepath.Join(t.TempDir(), "agent.sock")
+	agent := exec.Command("ssh-agent", "-D", "-a", sock)
+	stdout, err := agent.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = agent.Process.Kill()
+		_ = agent.Wait()
+	}()
+	buf := make([]byte, 256)
+	if _, err := stdout.Read(buf); err != nil {
+		t.Fatalf("waiting for ssh-agent ready: %v", err)
+	}
+
+	ctxCalls := 0
+	cfg := config{
+		connectSession: func() (*dbus.Conn, error) {
+			c, err := dbus.Dial(addr)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.Auth(nil); err != nil {
+				_ = c.Close()
+				return nil, err
+			}
+			if err := c.Hello(); err != nil {
+				_ = c.Close()
+				return nil, err
+			}
+			return c, nil
+		},
+		lookPath: exec.LookPath,
+		getenv: func(k string) string {
+			if k == "HOME" {
+				return homeDir
+			}
+			return ""
+		},
+		newPreloadContext: func() (context.Context, context.CancelFunc) {
+			ctxCalls++
+			if ctxCalls == 1 {
+				// Simulate an expired/canceled keyring preload budget.
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				return ctx, cancel
+			}
+			return context.WithTimeout(context.Background(), 5*time.Second)
+		},
+		sshAddBin:      "ssh-add",
+		askpassBin:     "false",
+		preloadTimeout: 5 * time.Second,
+	}
+
+	var errBuf bytes.Buffer
+	preloadKeys(sock, &errBuf, cfg)
+
+	if ctxCalls != 2 {
+		t.Fatalf("expected 2 independent preload contexts, got %d", ctxCalls)
+	}
+	if !strings.Contains(errBuf.String(), "couldn't preload "+savedKey) {
+		t.Errorf("expected failed keyring preload warning for %s, got:\n%s", savedKey, errBuf.String())
+	}
+	listCmd := exec.Command("ssh-add", "-L")
+	listCmd.Env = append(filteredEnv(os.Environ(), "SSH_AUTH_SOCK"), "SSH_AUTH_SOCK="+sock)
+	listOut, err := listCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ssh-add -L failed: %v\n%s\nstderr:\n%s", err, listOut, errBuf.String())
+	}
+	plainPub, _ := os.ReadFile(plainKey + ".pub")
+	if !strings.Contains(string(listOut), strings.Fields(string(plainPub))[1]) {
+		t.Errorf("unencrypted default key was not preloaded after keyring timeout; ssh-add -L:\n%s\nstderr:\n%s", listOut, errBuf.String())
 	}
 }

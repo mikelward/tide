@@ -80,6 +80,29 @@ func CleanKeyPath(p string) string {
 	return filepath.Clean(p)
 }
 
+// DefaultKeyPaths returns the existing default SSH private key files under
+// $HOME/.ssh, in OpenSSH's preference order.
+func DefaultKeyPaths(home string) []string {
+	if home == "" {
+		return nil
+	}
+	candidates := []string{
+		"id_ed25519",
+		"id_mldsa44_ed25519",
+		"id_ecdsa",
+		"id_rsa",
+	}
+	var found []string
+	for _, name := range candidates {
+		p := filepath.Join(home, ".ssh", name)
+		fi, err := os.Stat(p)
+		if err == nil && fi.Mode().IsRegular() {
+			found = append(found, p)
+		}
+	}
+	return found
+}
+
 // SocketPath returns tide's SSH agent socket path under runtimeDir.
 func SocketPath(runtimeDir string) string {
 	return filepath.Join(runtimeDir, "tide", "ssh-agent.sock")

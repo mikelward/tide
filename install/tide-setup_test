@@ -18,6 +18,10 @@ check "installs the transitional owners" has "$calls" "waybar"
 check "clones nothing of tide's" lacks "$calls" "tide.git"
 check "a fresh account gets tide's hypridle config" cmp -s "$T/src/tide/hypr/hypridle.conf" "$T/home/.config/hypr/hypridle.conf"
 check "and is told" has "$output" "Installed tide's idle settings"
+check "a fresh account gets AddKeysToAgent yes in ~/.ssh/config" grep -qx '    AddKeysToAgent yes' "$T/home/.ssh/config"
+check "with private permissions on ~/.ssh" test "$(stat -c %a "$T/home/.ssh")" = 700
+check "and private permissions on ~/.ssh/config" test "$(stat -c %a "$T/home/.ssh/config")" = 600
+check "and is told about ~/.ssh/config" has "$output" "Configured AddKeysToAgent yes"
 teardown
 
 setup; ARGS=(--hyprland); run
@@ -36,6 +40,32 @@ teardown
 setup; mkdir -p "$T/home/.config/hypr"; ln -s "$T/gone" "$T/home/.config/hypr/hypridle.conf"; ARGS=(); run
 check "replaces a link to a file that's gone" test ! -L "$T/home/.config/hypr/hypridle.conf"
 check "with tide's hypridle config" cmp -s "$T/src/tide/hypr/hypridle.conf" "$T/home/.config/hypr/hypridle.conf"
+teardown
+
+# ~/.ssh/config: appends AddKeysToAgent yes when absent (preserving existing
+# hosts), keeps an existing AddKeysToAgent setting or symlink untouched, and
+# skips when TIDE_SSH_AGENT=0.
+setup; mkdir -p "$T/home/.ssh"; chmod 700 "$T/home/.ssh"
+printf 'Host example\n    User alice' > "$T/home/.ssh/config"; chmod 600 "$T/home/.ssh/config"
+ARGS=(); run
+check "appends AddKeysToAgent yes to an existing ~/.ssh/config" grep -qx '    AddKeysToAgent yes' "$T/home/.ssh/config"
+check "preserves existing hosts in ~/.ssh/config" grep -qx 'Host example' "$T/home/.ssh/config"
+check "ends the previous line before appending" grep -qx '    User alice' "$T/home/.ssh/config"
+run
+check "rerunning does not duplicate AddKeysToAgent" test "$(grep -c 'AddKeysToAgent' "$T/home/.ssh/config")" -eq 1
+teardown
+setup; mkdir -p "$T/home/.ssh"; printf 'Host *\n    AddKeysToAgent no\n' > "$T/home/.ssh/config"
+ARGS=(); run
+check "keeps an existing AddKeysToAgent setting" test "$(cat "$T/home/.ssh/config")" = "$(printf 'Host *\n    AddKeysToAgent no\n')"
+teardown
+setup; mkdir -p "$T/home/.ssh"; printf 'Host example\n    User alice\n' > "$T/linked-ssh"
+ln -s "$T/linked-ssh" "$T/home/.ssh/config"
+ARGS=(); run
+check "leaves a symlinked ~/.ssh/config untouched" test "$(readlink "$T/home/.ssh/config")" = "$T/linked-ssh"
+check "and does not modify its target" test "$(cat "$T/linked-ssh")" = "$(printf 'Host example\n    User alice\n')"
+teardown
+setup; ARGS=(); run TIDE_SSH_AGENT=0
+check "TIDE_SSH_AGENT=0 leaves ~/.ssh/config uncreated" test ! -e "$T/home/.ssh/config"
 teardown
 
 setup; ARGS=(); run

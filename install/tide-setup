@@ -3235,6 +3235,67 @@ install_hypridle_config() {
     info "Installed tide's idle settings (dim, lock, screen off, suspend) in $_hc_file"
 }
 
+# configure_ssh_config: adds `AddKeysToAgent yes` under a trailing `Host *`
+# block in ~/.ssh/config unless ~/.ssh/config already sets AddKeysToAgent, is
+# a symlink, or TIDE_SSH_AGENT=0. OpenSSH uses first-match-wins, so placing it
+# at the end preserves any per-host or included overrides while letting first
+# ssh use load encrypted keys through tide-ssh-askpass into the agent
+# (SPEC.md §5.7).
+configure_ssh_config() {
+    if test "${TIDE_SSH_AGENT:-}" = 0; then
+        detail "Leaving ~/.ssh/config alone (TIDE_SSH_AGENT=0)"
+        return 0
+    fi
+    _sc_dir=$HOME/.ssh
+    _sc_file=$_sc_dir/config
+    if test -L "$_sc_file"; then
+        if test -e "$_sc_file"; then
+            detail "Leaving $_sc_file alone (symlink)"
+        else
+            warn "leaving $_sc_file alone (dangling symlink)"
+        fi
+        return 0
+    fi
+    if test -e "$_sc_file"; then
+        if ! test -f "$_sc_file"; then
+            warn "leaving $_sc_file alone (not a regular file)"
+            return 0
+        fi
+        if ! test -r "$_sc_file"; then
+            warn "couldn't read $_sc_file, so leaving it alone"
+            return 0
+        fi
+        if grep -qiE '^[[:space:]]*AddKeysToAgent([[:space:]]+|=)' "$_sc_file"; then
+            detail "Keeping your AddKeysToAgent setting in $_sc_file"
+            return 0
+        fi
+        if test -s "$_sc_file"; then
+            _sc_tail=$(tail -c 1 "$_sc_file" | wc -l)
+            if test "$_sc_tail" -eq 0; then
+                if ! printf '\n' >> "$_sc_file"; then
+                    warn "couldn't update $_sc_file with AddKeysToAgent yes"
+                    return 0
+                fi
+            fi
+            if ! printf '\n' >> "$_sc_file"; then
+                warn "couldn't update $_sc_file with AddKeysToAgent yes"
+                return 0
+            fi
+        fi
+        if ! printf '# Added by tide (SPEC.md §5.7)\nHost *\n    AddKeysToAgent yes\n' >> "$_sc_file"; then
+            warn "couldn't update $_sc_file with AddKeysToAgent yes"
+            return 0
+        fi
+        info "Added AddKeysToAgent yes to $_sc_file"
+        return 0
+    fi
+    if ! (umask 077 && mkdir -p "$_sc_dir" && printf '# Added by tide (SPEC.md §5.7)\nHost *\n    AddKeysToAgent yes\n' > "$_sc_file"); then
+        warn "couldn't write $_sc_file with AddKeysToAgent yes"
+        return 0
+    fi
+    info "Configured AddKeysToAgent yes in $_sc_file"
+}
+
 # tide_revision: the commit this tide is: the one `git archive` wrote into
 # install/revision for a release's source, which has no .git, or else git's.
 # A checkout's install/revision still says $Format:%H$, git's placeholder,
@@ -7951,6 +8012,7 @@ fi
 check_compositors
 install_tide
 install_hypridle_config
+configure_ssh_config
 # tide-accents is built from the tide checkout, so only once it's fetched.
 if test "$INSTALL" != no && test "$SUDO" != no && is_command fcitx5; then
     build_tide_accents || warn "tide's accents weren't built, so a held letter offers no accents in tide; rerun $SETUP_COMMAND to retry"

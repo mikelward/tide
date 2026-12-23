@@ -1555,19 +1555,26 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   (if unset) so `ssh-add -c` confirmations reach tide's prompt even in
   Wayland-only sessions without `DISPLAY`. It waits for `ssh-agent -D`'s
   first stdout line (printed after `bind()` and `listen()`), publishes
-  `SSH_AUTH_SOCK` (and `SSH_ASKPASS` when unset or a distro desktop
-  askpass) to `systemctl --user`, preloads saved keys from the unlocked
-  login keyring, and sends `READY=1` to `$NOTIFY_SOCKET`. On stop, it
-  unsets or restores those variables only if they still hold tide's
-  values and removes its socket.
+  `SSH_AUTH_SOCK` — plus `SSH_ASKPASS=tide-ssh-askpass` and (when unset)
+  `SSH_ASKPASS_REQUIRE=force` whenever `SSH_ASKPASS` is unset or a distro
+  desktop askpass — to `systemctl --user`, preloads saved keys from the
+  unlocked login keyring plus any unencrypted default keys, and sends
+  `READY=1` to `$NOTIFY_SOCKET`. On stop, it unsets or restores those
+  variables only if they still hold tide's values and removes its socket.
 - Both compositor wrappers (`bin/tide-hyprland`, `bin/tide-tidewm`) export
-  `SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/tide/ssh-agent.sock` and, when unset or
-  set to a distro desktop askpass, `SSH_ASKPASS=tide-ssh-askpass` under
-  the same conditions, so apps launched via `uwsm app` (which keeps its
-  caller's environment) inherit them even before `tide-ssh-agent.service`
-  finishes starting.
-- `install/tide-setup` enables `tide-ssh-agent.service` with `reenable`,
-  and never restarts it mid-session so loaded keys stay in memory.
+  `SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/tide/ssh-agent.sock`, and when
+  `SSH_ASKPASS` is unset or a distro desktop askpass,
+  `SSH_ASKPASS=tide-ssh-askpass` and (if unset) `SSH_ASKPASS_REQUIRE=force`,
+  so apps launched via `uwsm app` (which keeps its caller's environment)
+  inherit them even before `tide-ssh-agent.service` finishes starting.
+- `install/tide-setup` enables `tide-ssh-agent.service` with `reenable`
+  (never restarting it mid-session so loaded keys stay in memory) and adds a
+  trailing `Host *` / `AddKeysToAgent yes` block to `~/.ssh/config` unless
+  `~/.ssh/config` already sets `AddKeysToAgent`, is a symlink, or
+  `TIDE_SSH_AGENT=0` (creating `~/.ssh` with mode `0700` and
+  `~/.ssh/config` with mode `0600` when new). OpenSSH evaluates
+  `ssh_config(5)` first-match-wins, so any earlier per-host or included
+  `AddKeysToAgent` setting takes precedence.
 
 **Standing aside.**
 
@@ -1577,14 +1584,15 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   left behind by a crashed agent) other than
   `$XDG_RUNTIME_DIR/tide/ssh-agent.sock`, both compositor wrappers and
   `tide-ssh-agent --check` (`ExecCondition=`) stand aside and leave
-  `SSH_AUTH_SOCK` and `SSH_ASKPASS` untouched. Managed work machines
-  with custom or corporate SSH agents, forwarded agents, or hardware-key
-  daemons keep working unchanged.
+  `SSH_AUTH_SOCK`, `SSH_ASKPASS`, and `SSH_ASKPASS_REQUIRE` untouched.
+  Managed work machines with custom or corporate SSH agents, forwarded
+  agents, or hardware-key daemons keep working unchanged.
 - Any custom `SSH_ASKPASS` (anything other than system-installed distro
   desktop askpasses such as `/usr/bin/ksshaskpass`,
   `/usr/libexec/openssh/gnome-ssh-askpass`, or `/usr/bin/ssh-askpass`,
-  including custom wrappers under `/usr/local`, `/opt`, or `$HOME`) is
-  never overwritten.
+  including custom wrappers under `/usr/local`, `/opt`, or `$HOME`) and any
+  already-set `SSH_ASKPASS_REQUIRE` (such as `prefer` or `never` to keep
+  terminal prompts) are never overwritten.
 
 **Keyring unlock and preload.**
 
@@ -1603,6 +1611,13 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   `TIDE_SSH_ASKPASS_NONINTERACTIVE=1`, and `TIDE_SSH_ASKPASS_KEY=<path>`.
   Missing files or rejected passphrases are logged without blocking
   startup or showing a popup.
+- Next, even when the login keyring is locked, empty, or unavailable,
+  `tide-ssh-agent` loads any unseen unencrypted default keys under
+  `~/.ssh` (`id_ed25519`, `id_mldsa44_ed25519`, `id_ecdsa`, `id_rsa`) via
+  `ssh-add` with `SSH_ASKPASS=false` and `SSH_ASKPASS_REQUIRE=force`
+  (never passing `TIDE_SSH_ASKPASS_KEY`). Encrypted default keys not saved
+  in the keyring are skipped quietly with no prompt; unexpected failures
+  (such as bad file permissions) are logged.
 
 **Prompts and `tide ssh-add`.**
 
@@ -1627,7 +1642,11 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   mode-0600 FIFO in `$XDG_RUNTIME_DIR`. `SshPrompt.qml` writes the answer
   to the FIFO over stdin (`dd conv=nocreat`) so passphrases never appear
   in process arguments or logs. File-key prompts offer a **Remember
-  passphrase in login keyring** checkbox when the keyring is unlocked.
+  passphrase in login keyring** checkbox when the keyring is unlocked;
+  with `AddKeysToAgent yes` and `SSH_ASKPASS_REQUIRE=force`, the first
+  `ssh` use of an encrypted key opens this prompt, loads the key into
+  `ssh-agent`, and (if checked) saves the passphrase for automatic preload
+  on subsequent logins.
 - Before showing a prompt, `tide-ssh-askpass` inspects `/proc` from its
   parent upward (stopping at session roots such as `systemd` or `uwsm`) to
   collect the calling process chain, an allowlisted summary of the
@@ -1641,14 +1660,19 @@ key constraints and new OpenSSH key formats as OpenSSH ships them.
   exit outcome — never passphrases or secrets — to
   `$XDG_STATE_HOME/tide/ssh-askpass.log` (default
   `~/.local/state/tide/ssh-askpass.log`, mode 0600, rotated at 1 MiB).
-- `tide ssh-add [--forget | --list] [KEY...]` delegates to
-  `tide-ssh-askpass --save` / `--forget` / `--list`:
-  - `tide ssh-add [KEY...]` runs `ssh-add` with a mode-0600 temporary
-    capture file in `$XDG_RUNTIME_DIR` (wiped with zeros and removed in
-    `defer`) and saves the passphrase to the unlocked login keyring only
-    after `ssh-add` exits 0, so a mistyped passphrase is never saved.
-  - `tide ssh-add --list` prints saved key paths (never passphrases).
-  - `tide ssh-add --forget [KEY...]` removes saved passphrases from the
+- `tide ssh-add [-l | -L | --forget | --list] [KEY...]`:
+  - `tide ssh-add -l` and `tide ssh-add -L` delegate to `ssh-add` to list
+    identities loaded in the running agent (forwarding extra flags and exit
+    status).
+  - `tide ssh-add [KEY...]` delegates to `tide-ssh-askpass --save`, running
+    `ssh-add` with a mode-0600 temporary capture file in `$XDG_RUNTIME_DIR`
+    (wiped with zeros and removed in `defer`) and saving the passphrase to
+    the unlocked login keyring only after `ssh-add` exits 0, so a mistyped
+    passphrase is never saved.
+  - `tide ssh-add --list` delegates to `tide-ssh-askpass --list` and prints
+    saved key paths (never passphrases).
+  - `tide ssh-add --forget [KEY...]` delegates to
+    `tide-ssh-askpass --forget` and removes saved passphrases from the
     keyring.
 
 **Platform differences.**

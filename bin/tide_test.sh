@@ -1704,6 +1704,32 @@ check "ssh-add --forget forwards to tide-ssh-askpass" \
 run "$qs" ssh-add --list
 check "ssh-add --list forwards to tide-ssh-askpass" \
     test "$?:$(cat "$log")" = "0:tide-ssh-askpass --list"
+cat > "$fake/ssh-add" <<'FAKE'
+#!/bin/sh
+printf "ssh-add %s\n" "$*" >> "$FAKE_LOG"
+echo "256 SHA256:testkey user@host (ED25519)"
+exit "${FAKE_SSH_ADD_STATUS:-0}"
+FAKE
+chmod +x "$fake/ssh-add"
+run "$qs" ssh-add -l
+check "ssh-add -l forwards to ssh-add" \
+    test "$?:$(cat "$log")" = "0:ssh-add -l"
+check "ssh-add -l prints ssh-add's output" contains "$(cat "$tmp/out")" "SHA256:testkey"
+run "$qs" ssh-add -L
+check "ssh-add -L forwards to ssh-add" \
+    test "$?:$(cat "$log")" = "0:ssh-add -L"
+run "$qs" ssh-add -l -E sha256
+check "ssh-add -l forwards extra flags" \
+    test "$?:$(cat "$log")" = "0:ssh-add -l -E sha256"
+run FAKE_SSH_ADD_STATUS=1 "$qs" ssh-add -l
+check "ssh-add -l forwards ssh-add's exit code" test $? -eq 1
+run TIDE_SSH_ADD_COMMAND=no-such-ssh-add "$qs" ssh-add -l
+check "ssh-add -l exits 1 when ssh-add isn't installed" test $? -eq 1
+check "and says which command is missing" contains "$(cat "$tmp/err")" "no-such-ssh-add isn't installed"
+run "$qs" ssh-add --help
+check "ssh-add --help exits 0" test $? -eq 0
+check "ssh-add --help lists -l and -L" contains "$(cat "$tmp/out")" "-l | -L"
+rm "$fake/ssh-add"
 run "$qs" ssh-add -- -weird
 check "ssh-add -- passes a dash-prefixed path to --save" \
     test "$?:$(cat "$log")" = "0:tide-ssh-askpass --save -weird"
