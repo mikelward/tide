@@ -295,6 +295,13 @@
 #     The snippets and Bitwarden logins behind the picker's Fill tab on
 #     Super+Shift+V (SPEC.md §8.4); see tide-fill.
 #
+#   tide ssh-add [-l | -L | --forget | --list] [KEY...]
+#
+#     Manages SSH keys in tide's agent and login keyring (SPEC.md §5.7):
+#     -l and -L list identities loaded in the agent (via ssh-add); --list
+#     and --forget list or remove saved passphrases in the login keyring;
+#     otherwise loads KEY... (or default keys) and saves their passphrases.
+#
 #   tide doctor
 #
 #     Checks the running session and prints one line per problem, with
@@ -340,7 +347,7 @@ usage() {
     echo "       $prog caps-lock" >&2
     echo "       $prog clipboard store | list | copy ID | put TEXT | delete ID | wipe" >&2
     echo "       $prog fill list | type snippet NAME | type login ID FIELD | unlock" >&2
-    echo "       $prog ssh-add [--forget | --list] [KEY...]" >&2
+    echo "       $prog ssh-add [-l | -L | --forget | --list] [KEY...]" >&2
     echo "       $prog doctor" >&2
     echo "       $prog report-bug [--kde]" >&2
     exit 2
@@ -1858,6 +1865,23 @@ caps_lock() {
 }
 
 ssh_add() {
+    case "${1:-}" in
+        -l | -L)
+            ssh_add_cmd=${TIDE_SSH_ADD_COMMAND:-ssh-add}
+            if ! command -v "$ssh_add_cmd" >/dev/null 2>&1; then
+                echo "$prog ssh-add: $ssh_add_cmd isn't installed" >&2
+                exit 1
+            fi
+            exec "$ssh_add_cmd" "$@"
+            ;;
+        -h | --help)
+            echo "usage: $prog ssh-add [KEY...]"
+            echo "       $prog ssh-add -l | -L"
+            echo "       $prog ssh-add --list"
+            echo "       $prog ssh-add --forget [KEY...]"
+            exit 0
+            ;;
+    esac
     askpass=$(dirname "$0")/tide-ssh-askpass
     if ! test -x "$askpass"; then
         askpass=$(command -v tide-ssh-askpass 2>/dev/null) || {
@@ -1866,7 +1890,7 @@ ssh_add() {
         }
     fi
     case "${1:-}" in
-        --forget | --list | -h | --help) exec "$askpass" "$@" ;;
+        --forget | --list) exec "$askpass" "$@" ;;
         --) shift; exec "$askpass" --save "$@" ;;
         -*)
             echo "$prog ssh-add: unknown option $1" >&2

@@ -127,11 +127,12 @@ for w in "$wrapper" "$tidewm_wrapper"; do
 done
 # The SSH agent's variables (SPEC.md §5.7): set where ssh-agent is installed,
 # unless TIDE_SSH_AGENT=0 or an external live SSH_AUTH_SOCK socket accepting
-# connections is already present; existing SSH_ASKPASS is never overwritten.
+# connections is already present; custom SSH_ASKPASS and existing
+# SSH_ASKPASS_REQUIRE are never overwritten.
 mkdir -p "$tmp/ssh-bin" "$tmp/ssh-bin-none" "$tmp/ssh-run"
 for cmd in start-hyprland tidewm; do
     # shellcheck disable=SC2016 # the stub expands them when it runs
-    printf '#!/bin/sh\necho "$SSH_AUTH_SOCK|$SSH_ASKPASS"\n' > "$tmp/ssh-bin/$cmd"
+    printf '#!/bin/sh\necho "$SSH_AUTH_SOCK|$SSH_ASKPASS|$SSH_ASKPASS_REQUIRE"\n' > "$tmp/ssh-bin/$cmd"
 done
 printf '#!/bin/sh\n' > "$tmp/ssh-bin/ssh-agent"
 printf '#!/bin/sh\n' > "$tmp/ssh-bin/tide-ssh-askpass"
@@ -155,28 +156,30 @@ cp "$tmp/ssh-bin/start-hyprland" "$tmp/ssh-bin/tidewm" "$tmp/ssh-bin-none/"
 for d in ssh-bin ssh-bin-none; do ln -s "$(command -v grep)" "$tmp/$d/grep"; done
 for w in "$wrapper" "$tidewm_wrapper"; do
     name=$(basename "$w")
-    check "$name points apps at tide's ssh-agent socket and askpass" \
-        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
-    check "$name replaces distro ksshaskpass with tide-ssh-askpass" \
-        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+    check "$name points apps at tide's ssh-agent socket, askpass and SSH_ASKPASS_REQUIRE=force" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|force"
+    check "$name replaces distro ksshaskpass with tide-ssh-askpass and sets SSH_ASKPASS_REQUIRE=force" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|force"
     check "$name replaces distro gnome-ssh-askpass with tide-ssh-askpass" \
-        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/libexec/openssh/gnome-ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
-    check "$name leaves a custom SSH_ASKPASS alone" \
-        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/custom-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/bin/custom-askpass"
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/libexec/openssh/gnome-ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|force"
+    check "$name preserves an existing SSH_ASKPASS_REQUIRE" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_ASKPASS_REQUIRE=prefer XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|prefer"
+    check "$name leaves a custom SSH_ASKPASS and unset SSH_ASKPASS_REQUIRE alone" \
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/bin/custom-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/bin/custom-askpass|"
     check "$name leaves a /usr/local SSH_ASKPASS alone" \
-        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/local/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/local/bin/ksshaskpass"
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_ASKPASS=/usr/local/bin/ksshaskpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/usr/local/bin/ksshaskpass|"
     check "$name leaves an /opt SSH_ASKPASS alone" \
-        test "$(env -u SSH_AUTH_SOCK -u TIDE_SSH_AGENT SSH_ASKPASS=/opt/corp/ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/opt/corp/ssh-askpass"
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_ASKPASS=/opt/corp/ssh-askpass XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|/opt/corp/ssh-askpass|"
     check "$name stands aside for a live external SSH_AUTH_SOCK" \
-        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$ext_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$ext_sock|"
+        test "$(env -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$ext_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$ext_sock||"
     check "$name overrides a stale disconnected external SSH_AUTH_SOCK socket file" \
-        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$stale_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+        test "$(env -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$stale_sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|force"
     check "$name overrides a missing SSH_AUTH_SOCK path" \
-        test "$(env -u SSH_ASKPASS -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$tmp/ssh-run/missing.sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass"
+        test "$(env -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT SSH_AUTH_SOCK="$tmp/ssh-run/missing.sock" XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "$tmp/ssh-run/tide/ssh-agent.sock|tide-ssh-askpass|force"
     check "$name leaves SSH variables alone with TIDE_SSH_AGENT=0" \
-        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS TIDE_SSH_AGENT=0 XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE TIDE_SSH_AGENT=0 XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "||"
     check "$name leaves SSH variables alone without ssh-agent" \
-        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin-none" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "|"
+        test "$(env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u TIDE_SSH_AGENT XDG_RUNTIME_DIR="$tmp/ssh-run" PATH="$tmp/ssh-bin-none" XDG_CONFIG_HOME="$tmp/none" /bin/sh "$w" | tail -n 1)" = "||"
 done
 # A Hyprland too old for tide's config isn't started: it would come up
 # with no tide keys and no bar. One new enough, or of no version the

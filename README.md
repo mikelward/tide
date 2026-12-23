@@ -200,21 +200,26 @@ aside while blueman's applet runs.
 
 `tide-ssh-agent.service` runs plain OpenSSH `ssh-agent` in tide sessions
 on `$XDG_RUNTIME_DIR/tide/ssh-agent.sock` (SPEC.md §5.7), and sets
-`SSH_ASKPASS=tide-ssh-askpass` (replacing distro desktop askpasses such as
-`ksshaskpass` or `gnome-ssh-askpass` while keeping any custom `SSH_ASKPASS`)
-so key passphrases, security-key
-PINs and `ssh-add -c` confirmations open tide's prompt. Each prompt shows
-the calling process chain, command, working directory and systemd unit,
-and logs invocations (never passphrases) to
-`~/.local/state/tide/ssh-askpass.log`. When your login
-keyring is unlocked by PAM at login, `tide-ssh-agent` preloads keys whose
-passphrases are saved in it (sharing GNOME Keyring's `ssh-store` entries).
-Run `tide ssh-add [KEY...]` once to load a key and save its passphrase in
-the login keyring, `tide ssh-add --list` to list saved keys, or
+`SSH_ASKPASS=tide-ssh-askpass` and `SSH_ASKPASS_REQUIRE=force` (replacing
+distro desktop askpasses such as `ksshaskpass` or `gnome-ssh-askpass` while
+keeping any custom `SSH_ASKPASS` or existing `SSH_ASKPASS_REQUIRE`) so key
+passphrases, security-key PINs and `ssh-add -c` confirmations open tide's
+prompt. Each prompt shows the calling process chain, command, working
+directory and systemd unit, and logs invocations (never passphrases) to
+`~/.local/state/tide/ssh-askpass.log`. On login, `tide-ssh-agent` preloads
+keys whose passphrases are saved in the PAM-unlocked login keyring (sharing
+GNOME Keyring's `ssh-store` entries) as well as any unencrypted default
+keys under `~/.ssh`. `tide-setup` also adds `AddKeysToAgent yes` to
+`~/.ssh/config` when unset, so the first `ssh` use of an encrypted key
+opens tide's prompt with a **Remember passphrase in login keyring**
+checkbox and adds the key to the agent. You can also run
+`tide ssh-add [KEY...]` to load a key and save its passphrase in the login
+keyring, `tide ssh-add -l` / `-L` to list identities in the agent,
+`tide ssh-add --list` to list keyring-saved keys, or
 `tide ssh-add --forget [KEY...]` to remove one. If `SSH_AUTH_SOCK` already
 points to another live agent (for example on a managed work machine), or
-`TIDE_SSH_AGENT=0` is set, tide stands aside and leaves `SSH_AUTH_SOCK`
-and `SSH_ASKPASS` untouched.
+`TIDE_SSH_AGENT=0` is set, tide stands aside and leaves `SSH_AUTH_SOCK`,
+`SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE` untouched.
 
 `tide doctor` checks the running session and prints one line per
 problem, with its fix: units that aren't running, D-Bus names owned by the

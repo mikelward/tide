@@ -195,30 +195,9 @@ func runList(stdout, stderr io.Writer, cfg envConfig) int {
 	return 0
 }
 
-func defaultKeyPaths(home string) []string {
-	if home == "" {
-		return nil
-	}
-	candidates := []string{
-		"id_ed25519",
-		"id_mldsa44_ed25519",
-		"id_ecdsa",
-		"id_rsa",
-	}
-	var found []string
-	for _, name := range candidates {
-		p := filepath.Join(home, ".ssh", name)
-		fi, err := os.Stat(p)
-		if err == nil && fi.Mode().IsRegular() {
-			found = append(found, p)
-		}
-	}
-	return found
-}
-
 func runForget(keys []string, stdout, stderr io.Writer, cfg envConfig) int {
 	if len(keys) == 0 {
-		keys = defaultKeyPaths(cfg.homeDir)
+		keys = sshkeyring.DefaultKeyPaths(cfg.homeDir)
 		if len(keys) == 0 {
 			fmt.Fprintln(stderr, "tide-ssh-askpass: no key given and no default SSH key found in ~/.ssh")
 			return 1
@@ -259,7 +238,7 @@ func runSave(keys []string, stdout, stderr io.Writer, cfg envConfig) int {
 		return 1
 	}
 	if len(keys) == 0 {
-		keys = defaultKeyPaths(cfg.homeDir)
+		keys = sshkeyring.DefaultKeyPaths(cfg.homeDir)
 		if len(keys) == 0 {
 			fmt.Fprintln(stderr, "tide-ssh-askpass: no key given and no default SSH key found in ~/.ssh")
 			return 1

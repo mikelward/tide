@@ -52,6 +52,9 @@ if test "${TIDE_SSH_AGENT:-}" != 0 && command -v ssh-agent >/dev/null 2>&1 \
             __empty__ | ksshaskpass | gnome-ssh-askpass | gnome-ssh-askpass2 | gnome-ssh-askpass3 | lxqt-openssh-askpass | x11-ssh-askpass | ssh-askpass | ssh-askpass-fullscreen | seahorse-ssh-askpass)
                 if command -v tide-ssh-askpass >/dev/null 2>&1; then
                     export SSH_ASKPASS=tide-ssh-askpass
+                    if test -z "${SSH_ASKPASS_REQUIRE:-}"; then
+                        export SSH_ASKPASS_REQUIRE=force
+                    fi
                 fi
                 ;;
         esac

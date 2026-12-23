@@ -162,3 +162,33 @@ func TestIsDistroAskpass(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultKeyPaths(t *testing.T) {
+	if got := DefaultKeyPaths(""); len(got) != 0 {
+		t.Errorf("DefaultKeyPaths(\"\") = %v, want empty", got)
+	}
+	home := t.TempDir()
+	if got := DefaultKeyPaths(home); len(got) != 0 {
+		t.Errorf("DefaultKeyPaths(empty home) = %v, want empty", got)
+	}
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rsaPath := filepath.Join(sshDir, "id_rsa")
+	edPath := filepath.Join(sshDir, "id_ed25519")
+	otherPath := filepath.Join(sshDir, "id_custom")
+	dirPath := filepath.Join(sshDir, "id_ecdsa")
+	for _, p := range []string{rsaPath, edPath, otherPath} {
+		if err := os.WriteFile(p, []byte("key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(dirPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := DefaultKeyPaths(home)
+	if len(got) != 2 || got[0] != edPath || got[1] != rsaPath {
+		t.Fatalf("DefaultKeyPaths = %v, want [%s %s]", got, edPath, rsaPath)
+	}
+}

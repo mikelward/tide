@@ -2,7 +2,7 @@
 // session (SPEC.md §5.7).
 //
 //	tide-ssh-agent --check     exits 0 when tide should run its agent, 1 to stand aside
-//	tide-ssh-agent --preload   loads saved keys from the unlocked login keyring into $SSH_AUTH_SOCK
+//	tide-ssh-agent --preload   loads keyring-saved and unencrypted default keys into $SSH_AUTH_SOCK
 //	tide-ssh-agent             runs ssh-agent on $XDG_RUNTIME_DIR/tide/ssh-agent.sock
 //
 // Standing aside: if TIDE_SSH_AGENT=0, ssh-agent isn't installed, or
@@ -11,9 +11,11 @@
 //
 // When running, it binds $XDG_RUNTIME_DIR/tide/ssh-agent.sock via
 // `ssh-agent -D`, publishes SSH_AUTH_SOCK (and SSH_ASKPASS=tide-ssh-askpass
-// if unset) to systemd's user manager, preloads keys whose passphrases are
-// stored in the already-unlocked login keyring, notifies systemd (READY=1),
-// and cleans up on shutdown without clobbering externally changed variables.
+// plus SSH_ASKPASS_REQUIRE=force when unset or replacing a distro desktop
+// askpass) to systemd's user manager, preloads keys whose passphrases are
+// stored in the already-unlocked login keyring plus any unencrypted default
+// keys, notifies systemd (READY=1), and cleans up on shutdown without
+// clobbering externally changed variables.
 package main
 
 import (
@@ -42,16 +44,24 @@ const (
 )
 
 type config struct {
-	connectSession func() (*dbus.Conn, error)
-	lookPath       func(string) (string, error)
-	getenv         func(string) string
-	sshAgentBin    string
-	sshAddBin      string
-	askpassBin     string
-	systemctlBin   string
-	notifySocket   string
-	readyTimeout   time.Duration
-	preloadTimeout time.Duration
+	connectSession    func() (*dbus.Conn, error)
+	lookPath          func(string) (string, error)
+	getenv            func(string) string
+	newPreloadContext func() (context.Context, context.CancelFunc)
+	sshAgentBin       string
+	sshAddBin         string
+	askpassBin        string
+	systemctlBin      string
+	notifySocket      string
+	readyTimeout      time.Duration
+	preloadTimeout    time.Duration
+}
+
+func (c config) preloadContext() (context.Context, context.CancelFunc) {
+	if c.newPreloadContext != nil {
+		return c.newPreloadContext()
+	}
+	return context.WithTimeout(context.Background(), c.preloadTimeout)
 }
 
 func defaultConfig() config {
@@ -273,7 +283,7 @@ func serve(stderr io.Writer, cfg config) int {
 		return 1
 	}
 
-	setAskpass, prevAskpass := publishEnv(sock, stderr, cfg)
+	setAskpass, prevAskpass, setAskpassRequire := publishEnv(sock, stderr, cfg)
 	preloadKeys(sock, stderr, cfg)
 
 	if err := sdNotifyReady(cfg.notifySocket); err != nil {
@@ -305,7 +315,7 @@ func serve(stderr io.Writer, cfg config) int {
 		}
 	}
 
-	unpublishEnv(sock, setAskpass, prevAskpass, stderr, cfg)
+	unpublishEnv(sock, setAskpass, prevAskpass, setAskpassRequire, stderr, cfg)
 	if fi, err := os.Lstat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
 		if err := os.Remove(sock); err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't remove socket %s: %v\n", sock, err)
@@ -345,46 +355,55 @@ func resolveAgentAskpass(cur string, cfg config) string {
 	return cur
 }
 
-// publishEnv exports SSH_AUTH_SOCK (and SSH_ASKPASS when unset or set to a
-// distro desktop askpass) to systemd's user manager, returning whether it set
-// SSH_ASKPASS and any previous distro value to restore on shutdown.
-func publishEnv(sock string, stderr io.Writer, cfg config) (bool, string) {
+// publishEnv exports SSH_AUTH_SOCK (and SSH_ASKPASS plus
+// SSH_ASKPASS_REQUIRE=force when unset or replacing a distro desktop askpass)
+// to systemd's user manager, returning whether it set SSH_ASKPASS, any
+// previous distro value to restore on shutdown, and whether it set
+// SSH_ASKPASS_REQUIRE.
+func publishEnv(sock string, stderr io.Writer, cfg config) (bool, string, bool) {
 	if _, err := cfg.lookPath(cfg.systemctlBin); err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: %s not found, skipping systemd environment export\n", cfg.systemctlBin)
-		return false, ""
+		return false, "", false
 	}
 	args := []string{"--user", "set-environment", "SSH_AUTH_SOCK=" + sock}
 	setAskpass := false
 	prevAskpass := ""
+	setAskpassRequire := false
 	if _, err := cfg.lookPath(cfg.askpassBin); err == nil {
 		cur, err := systemdEnv(cfg)
 		if err != nil {
 			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't read systemd environment before setting SSH_ASKPASS: %v\n", err)
 		}
 		curAskpass := ""
+		curRequire := ""
 		if err == nil {
 			curAskpass = cur["SSH_ASKPASS"]
+			curRequire = cur["SSH_ASKPASS_REQUIRE"]
 		}
 		if err != nil || curAskpass == "" || sshkeyring.IsDistroAskpass(curAskpass) {
 			args = append(args, "SSH_ASKPASS="+cfg.askpassBin)
 			setAskpass = true
 			prevAskpass = curAskpass
+			if err != nil || curRequire == "" {
+				args = append(args, "SSH_ASKPASS_REQUIRE=force")
+				setAskpassRequire = true
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, cfg.systemctlBin, args...).CombinedOutput(); err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: couldn't export environment to systemd: %v (%s)\n", err, strings.TrimSpace(string(out)))
-		return false, ""
+		return false, "", false
 	}
-	return setAskpass, prevAskpass
+	return setAskpass, prevAskpass, setAskpassRequire
 }
 
-// unpublishEnv removes SSH_AUTH_SOCK and cleans up SSH_ASKPASS in systemd's
-// user manager only if they still hold the values tide-ssh-agent set. If
-// publishEnv replaced a distro desktop askpass, that value is restored so a
-// subsequent non-tide session inherits it.
-func unpublishEnv(sock string, setAskpass bool, prevAskpass string, stderr io.Writer, cfg config) {
+// unpublishEnv removes SSH_AUTH_SOCK and cleans up SSH_ASKPASS and
+// SSH_ASKPASS_REQUIRE in systemd's user manager only if they still hold the
+// values tide-ssh-agent set. If publishEnv replaced a distro desktop askpass,
+// that value is restored so a subsequent non-tide session inherits it.
+func unpublishEnv(sock string, setAskpass bool, prevAskpass string, setAskpassRequire bool, stderr io.Writer, cfg config) {
 	cur, err := systemdEnv(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: couldn't read systemd environment on shutdown: %v\n", err)
@@ -401,6 +420,9 @@ func unpublishEnv(sock string, setAskpass bool, prevAskpass string, stderr io.Wr
 		} else {
 			unset = append(unset, "SSH_ASKPASS")
 		}
+	}
+	if setAskpassRequire && cur["SSH_ASKPASS_REQUIRE"] == "force" {
+		unset = append(unset, "SSH_ASKPASS_REQUIRE")
 	}
 	if len(unset) > 0 {
 		args := append([]string{"--user", "unset-environment"}, unset...)
@@ -420,14 +442,21 @@ func unpublishEnv(sock string, setAskpass bool, prevAskpass string, stderr io.Wr
 }
 
 func preloadKeys(sock string, stderr io.Writer, cfg config) {
+	sshAddPath, err := cfg.lookPath(cfg.sshAddBin)
+	if err != nil {
+		fmt.Fprintf(stderr, "tide-ssh-agent: %s not found, skipping SSH key preload\n", cfg.sshAddBin)
+		return
+	}
+
+	seen := map[string]bool{}
+	preloadKeyringKeys(sock, sshAddPath, seen, stderr, cfg)
+	preloadDefaultKeys(sock, sshAddPath, seen, stderr, cfg)
+}
+
+func preloadKeyringKeys(sock, sshAddPath string, seen map[string]bool, stderr io.Writer, cfg config) {
 	askpassPath, err := cfg.lookPath(cfg.askpassBin)
 	if err != nil {
 		fmt.Fprintf(stderr, "tide-ssh-agent: %s not found, skipping keyring preload\n", cfg.askpassBin)
-		return
-	}
-	sshAddPath, err := cfg.lookPath(cfg.sshAddBin)
-	if err != nil {
-		fmt.Fprintf(stderr, "tide-ssh-agent: %s not found, skipping keyring preload\n", cfg.sshAddBin)
 		return
 	}
 	conn, err := cfg.connectSession()
@@ -444,14 +473,14 @@ func preloadKeys(sock string, stderr io.Writer, cfg config) {
 		return
 	}
 	if locked {
-		fmt.Fprintln(stderr, "tide-ssh-agent: login keyring is locked, skipping SSH key preload")
+		fmt.Fprintln(stderr, "tide-ssh-agent: login keyring is locked, skipping keyring SSH key preload")
 		return
 	}
 	if len(paths) == 0 {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.preloadTimeout)
+	ctx, cancel := cfg.preloadContext()
 	defer cancel()
 
 	loaded := 0
@@ -487,10 +516,81 @@ func preloadKeys(sock string, stderr io.Writer, cfg config) {
 			fmt.Fprintf(stderr, "tide-ssh-agent: couldn't preload %s: %v (%s)\n", keyPath, err, strings.TrimSpace(string(out)))
 			continue
 		}
+		seen[sshkeyring.CleanKeyPath(keyPath)] = true
 		loaded++
 	}
 	if loaded > 0 {
 		fmt.Fprintf(stderr, "tide-ssh-agent: preloaded %d key(s) from the login keyring\n", loaded)
+	}
+}
+
+// preloadDefaultKeys loads any unseen unencrypted default SSH keys from
+// $HOME/.ssh without prompting. Encrypted default keys not saved in the
+// keyring are skipped cleanly (never opening a prompt or querying the keyring).
+func preloadDefaultKeys(sock, sshAddPath string, seen map[string]bool, stderr io.Writer, cfg config) {
+	defaults := sshkeyring.DefaultKeyPaths(cfg.getenv("HOME"))
+	var pending []string
+	for _, keyPath := range defaults {
+		if !seen[sshkeyring.CleanKeyPath(keyPath)] {
+			pending = append(pending, keyPath)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+
+	// Prefer `false` over tide-ssh-askpass so encrypted default keys exit 1
+	// immediately with no /proc walk or ssh-askpass.log noise, and never set
+	// TIDE_SSH_ASKPASS_KEY so no keyring secret can be returned.
+	useFalse := false
+	askpassPath, err := cfg.lookPath("false")
+	if err == nil {
+		useFalse = true
+	} else if askpassPath, err = cfg.lookPath(cfg.askpassBin); err != nil {
+		fmt.Fprintf(stderr, "tide-ssh-agent: neither false nor %s found, skipping default SSH key preload\n", cfg.askpassBin)
+		return
+	}
+
+	ctx, cancel := cfg.preloadContext()
+	defer cancel()
+
+	loaded := 0
+	for _, keyPath := range pending {
+		cmd := exec.CommandContext(ctx, sshAddPath, keyPath)
+		cmd.Stdin = nil
+		env := append(filteredEnv(os.Environ(),
+			"SSH_AUTH_SOCK",
+			"SSH_ASKPASS",
+			"SSH_ASKPASS_REQUIRE",
+			"TIDE_SSH_ASKPASS_NONINTERACTIVE",
+			"TIDE_SSH_ASKPASS_KEY",
+			"TIDE_SSH_ASKPASS_SKIP_KEYRING",
+		),
+			"SSH_AUTH_SOCK="+sock,
+			"SSH_ASKPASS="+askpassPath,
+			"SSH_ASKPASS_REQUIRE=force",
+		)
+		if !useFalse {
+			env = append(env, "TIDE_SSH_ASKPASS_NONINTERACTIVE=1")
+		}
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := strings.TrimSpace(string(out))
+			if ctx.Err() != nil {
+				fmt.Fprintf(stderr, "tide-ssh-agent: timed out preloading default key %s: %v\n", keyPath, err)
+			} else if msg != "" && (useFalse || !strings.Contains(msg, "prompt skipped in non-interactive mode")) {
+				// Expected skip: OpenSSH exits 1 with empty output when
+				// SSH_ASKPASS=false refuses an encrypted key. Anything else
+				// (such as bad file permissions) is reported.
+				fmt.Fprintf(stderr, "tide-ssh-agent: couldn't preload default key %s: %v (%s)\n", keyPath, err, msg)
+			}
+			continue
+		}
+		loaded++
+	}
+	if loaded > 0 {
+		fmt.Fprintf(stderr, "tide-ssh-agent: preloaded %d unencrypted default key(s)\n", loaded)
 	}
 }
 
