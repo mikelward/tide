@@ -186,15 +186,11 @@ test("split edges sit exactly where the tiles meet, in every mode", function()
         threecol = { mfact = 0.5, nmaster = 1 },
         twocol = { mfact = 0.72, nmaster = 2 },
     }
-    local want = { tile = 1, twocol = 1 }
     for mode, o in pairs(opts) do
         for n = 2, 9 do
             local boxes = geometry.arrange(mode, odd, n, o, RULES)
             local edges = geometry.split_edges(mode, odd, n, o)
-            local count = want[mode] or (n == 2 and 1 or 2)
-            if mode == "twocol" and n == 2 then
-                count = 0
-            end
+            local count = mode == "tile" and 1 or (n == 2 and 1 or 2)
             eq(#edges, count, mode .. " n=" .. n .. " edge count")
             for i, e in ipairs(edges) do
                 eq(some_box_starts_at(boxes, e.x), true, mode .. " n=" .. n .. " edge " .. i .. " at " .. e.x)
@@ -203,16 +199,26 @@ test("split edges sit exactly where the tiles meet, in every mode", function()
     end
 end)
 
-test("split edges: tile at 0.55 on 1920, threecol's center pair, none to drag", function()
+test("split edges: tile at 0.55 on 1920, threecol and twocol col edges, none to drag", function()
     local tile = geometry.split_edges("tile", HD, 3, { mfact = 0.55, nmaster = 1 })
     eq(tile[1].x, 1056, "tile edge")
     eq(tile[1].kind, "left", "tile kind")
     local three = geometry.split_edges("threecol", UW, 3, { mfact = 0.5, nmaster = 1 })
     eq(three[1].x, 860, "threecol left side of the master")
     eq(three[2].x, 2580, "threecol right side of the master")
-    eq(three[1].kind, "center", "threecol kind")
-    eq(three[1].side, "left", "the master's left side")
-    eq(three[2].side, "right", "the master's right side")
+    eq(three[1].kind, "col", "threecol kind")
+    eq(three[1].col, 1, "threecol first boundary")
+    eq(three[2].col, 2, "threecol second boundary")
+    eq(three[1].ncols, 3, "threecol column count")
+    local two3 = geometry.split_edges("twocol", UW, 3, { mfact = 0.5, nmaster = 2 })
+    eq(#two3, 2, "twocol with 2 masters + stack has 2 edges")
+    eq(two3[1].x, 860, "twocol master-to-master edge")
+    eq(two3[2].x, 1720, "twocol master-to-stack edge")
+    eq(two3[1].kind, "col", "twocol kind")
+    local two2 = geometry.split_edges("twocol", UW, 2, { mfact = 0.72, nmaster = 2 })
+    eq(#two2, 1, "twocol with 2 masters and no stack has 1 edge")
+    eq(two2[1].x, 1720, "twocol 2-master midpoint")
+    eq(two2[1].kind, "col", "twocol 2-master kind")
     eq(#geometry.split_edges("tile", HD, 1, { mfact = 0.55, nmaster = 1 }), 0, "a lone window")
     eq(#geometry.split_edges("tile", HD, 3, { mfact = 0.55, nmaster = 0 }), 0, "tile as rows")
     eq(#geometry.split_edges("tile", HD, 3, { mfact = 0.55, nmaster = 3 }), 0, "all masters")
@@ -229,22 +235,34 @@ test("an edge's grab zone straddles it and stays inside the area", function()
     eq(geometry.edge_at(edges, HD, 1056, 20, 4), nil, "on the bar, above the area")
     eq(geometry.edge_at(edges, HD, 1056, 1080, 4), nil, "below the area")
     eq(geometry.edge_at(edges, HD, 1056, 500, 0), nil, "grab 0 grabs nothing")
+    -- Overlapping grab zones pick the nearest edge
+    local narrow = geometry.split_edges("twocol", { x = 0, y = 0, w = 1280, h = 720 }, 3, { mfact = 0.1, nmaster = 2 })
+    narrow[1].grab_left, narrow[1].grab_right = 100, 100
+    narrow[2].grab_left, narrow[2].grab_right = 100, 100
+    eq(geometry.edge_at(narrow, { x = 0, y = 0, w = 1280, h = 720 }, 128, 360, 4).col, 2, "nearest edge wins when grab zones overlap")
+    eq(geometry.edge_at(narrow, { x = 0, y = 0, w = 1280, h = 720 }, 64, 360, 4).col, 1, "left edge wins at its own x")
 end)
 
-test("dragging an edge maps the pointer to mfact, clamped", function()
+test("dragging an edge maps the pointer to mfact or independent column weights", function()
     local left = { x = 1056, kind = "left" }
     eq(geometry.drag_mfact(left, HD, 1152), 0.6, "left edge at 60%")
     eq(geometry.drag_mfact(left, HD, -50), 0.1, "clamped at 0.1")
     eq(geometry.drag_mfact(left, HD, 1915), 0.9, "clamped at 0.9")
-    local cleft = { x = 860, kind = "center", side = "left" }
-    local cright = { x = 2580, kind = "center", side = "right" }
-    eq(geometry.drag_mfact(cleft, UW, 688), 0.6, "left side dragged left grows the master")
-    eq(geometry.drag_mfact(cright, UW, 2752), 0.6, "the right side dragged right the same")
-    eq(geometry.drag_mfact(cleft, UW, 1720), 0.1, "the left side at the center clamps at 0.1")
-    eq(geometry.drag_mfact(cleft, UW, 2752), 0.1, "and past it holds at 0.1, not growing again")
-    eq(geometry.drag_mfact(cright, UW, 688), 0.1, "the right side past the center too")
-    eq(geometry.drag_mfact(cleft, UW, 0), 0.9, "clamped at 0.9")
-    eq(geometry.drag_mfact(cright, UW, 3440), 0.9, "clamped at 0.9 on the right")
+    -- threecol independent column drag: moving left edge leaves right stack unchanged
+    local o3 = { mfact = 0.5, nmaster = 1 }
+    local e3 = geometry.split_edges("threecol", UW, 3, o3)
+    local w3, mf3 = geometry.drag_cols("threecol", 3, o3, e3[1], UW, 688)
+    eq(math.abs(w3[1] - 0.2) < 1e-6, true, "left stack shrinks to 20%")
+    eq(math.abs(w3[2] - 0.55) < 1e-6, true, "master grows to 55%")
+    eq(math.abs(w3[3] - 0.25) < 1e-6, true, "right stack stays at 25%")
+    eq(math.abs(mf3 - 0.55) < 1e-6, true, "mfact tracks master width")
+    -- twocol with narrow mfact 0.1 drags both edges smoothly without jumping
+    local onarrow = { mfact = 0.1, nmaster = 2 }
+    local en = geometry.split_edges("twocol", UW, 3, onarrow)
+    local wn1 = geometry.drag_cols("twocol", 3, onarrow, en[1], UW, 206)
+    eq(wn1[1] > 0.05 and wn1[2] < 0.05 and math.abs(wn1[3] - 0.9) < 1e-6, true, "narrow twocol master seam moves")
+    local wn2 = geometry.drag_cols("twocol", 3, onarrow, en[2], UW, 361)
+    eq(math.abs(wn2[1] - 0.05) < 1e-6 and wn2[2] > 0.05 and wn2[2] < 0.07, true, "narrow twocol stack seam moves without jumping to 0.1")
 end)
 
 test("bounds holds every box, and none have none", function()
@@ -1355,6 +1373,19 @@ test("a lone window's edges drag its width, both sides at once, and it keeps it"
     eq(t[1].placed.w, 2752, "reset: the rule's again")
 end)
 
+test("a full-width lone window has no screen-edge drag", function()
+    local qs, layout = fresh()
+    hl.area = HD
+    local t = relayout(layout, HD, 1, 1)
+    box_eq(t[1].placed, HD, "16:9 lone window fills the work area")
+    hl.cursor = { x = HD.x, y = 500 }
+    local r = qs.drag_press()
+    eq(type(r) == "table" and r.pass_event, true, "left screen edge passes on")
+    hl.cursor = { x = HD.x + HD.w - 1, y = 500 }
+    r = qs.drag_press()
+    eq(type(r) == "table" and r.pass_event, true, "right screen edge passes on")
+end)
+
 test("an emptied workspace keeps no edge to drag", function()
     -- Its last tiled windows leave together, and Hyprland calls no
     -- recalculate for none, so what it last placed is still there to find.
@@ -1711,20 +1742,66 @@ test("a drag pauses while another workspace is focused and ends on a mode change
     eq(hl.timers[1].enabled, false, "the drag is over")
 end)
 
-test("dragging either side of threecol's centered master grows it both ways", function()
+test("dragging threecol's edges moves each side independently and mfact re-centers", function()
     local qs, layout = fresh()
     hl.area = UW
     relayout(layout, UW, 1, 3)
     eq(qs.mode(1), "threecol", "ultrawide starts in threecol")
     hl.cursor = { x = 860, y = 700 }
     eq(qs.drag_press(), nil, "the master's left side")
-    local from = #hl.dispatched
     hl.cursor.x = 688
     qs.drag_release()
-    eq(layout_msgs(from), "mfact 0.6000", "dragged left, the master grows")
     local t = relayout(layout, UW, 1, 3)
-    eq(t[1].placed.w, 2064, "60% of 3440, centered")
-    eq(t[1].placed.x, 688, "both sides moved")
+    -- Left stack shrinks to 688, master grows left to 688..2580, right stack stays at 2580..3440
+    eq(t[3].placed.x, 0, "left stack starts at 0")
+    eq(t[3].placed.w, 688, "left stack width")
+    eq(t[1].placed.x, 688, "master left moved")
+    eq(t[1].placed.w, 1892, "master width grew on the left only")
+    eq(t[2].placed.x, 2580, "right stack stayed put")
+    -- Dragging right side moves only the right side
+    hl.cursor = { x = 2580, y = 700 }
+    eq(qs.drag_press(), nil, "the master's right side")
+    hl.cursor.x = 2408
+    qs.drag_release()
+    t = relayout(layout, UW, 1, 3)
+    eq(t[1].placed.x, 688, "master left stayed put")
+    eq(t[1].placed.w, 1720, "master right moved in")
+    eq(t[2].placed.x, 2408, "right stack moved left")
+    -- mfact resets back to symmetric stacks
+    layout.layout_msg({ area = UW, targets = targets(1, 3) }, "mfact 0.5")
+    t = relayout(layout, UW, 1, 3)
+    eq(t[1].placed.x, 860, "mfact re-centers master")
+    eq(t[1].placed.w, 1720, "mfact width")
+end)
+
+test("dragging twocol's edges moves each column seam independently", function()
+    local qs, layout = fresh()
+    hl.area = UW
+    relayout(layout, UW, 1, 3)
+    layout.layout_msg({ area = UW, targets = targets(1, 3) }, "mode twocol")
+    layout.layout_msg({ area = UW, targets = targets(1, 3) }, "mfact 0.5")
+    local t = relayout(layout, UW, 1, 3)
+    -- 25% / 25% / 50% -> edges at 860 and 1720
+    eq(t[2].placed.x, 860, "initial seam between masters")
+    eq(t[3].placed.x, 1720, "initial seam before stack")
+    hl.cursor = { x = 860, y = 700 }
+    eq(qs.drag_press(), nil, "press on master-to-master seam")
+    hl.cursor.x = 1032
+    qs.drag_release()
+    t = relayout(layout, UW, 1, 3)
+    eq(t[1].placed.w, 1032, "first master grew")
+    eq(t[2].placed.x, 1032, "second master shifted right")
+    eq(t[2].placed.w, 688, "second master shrank")
+    eq(t[3].placed.x, 1720, "stack stayed put")
+    -- With 2 masters and no stack, the seam between them still drags
+    relayout(layout, UW, 1, 2)
+    hl.cursor = { x = 1720, y = 700 }
+    eq(qs.drag_press(), nil, "press between 2 masters with no stack")
+    hl.cursor.x = 2064
+    qs.drag_release()
+    t = relayout(layout, UW, 1, 2)
+    eq(t[1].placed.w, 2064, "first master took 60%")
+    eq(t[2].placed.x, 2064, "second master took 40%")
 end)
 
 -- Super+Left and Right ------------------------------------------------------
