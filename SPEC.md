@@ -2852,33 +2852,40 @@ floating window.
   - Hyprland's tiles don't follow this yet: focus follows the pointer onto
     the neighbor before a press, so the focused tile's shadow is never
     under it. Their edge drags from 4 px either side (`TODO.md`).
-- **Dragging the edge between the masters and the stack.** A plain
-  left-press within 4 px either side of that edge, or on a shadow across
-  it, starts a drag, and the edge follows the pointer until the button is
-  released.
-  - The edges are tile's, twocol's and threecol's with one stack window.
-    In threecol with stacks either side, either side of the centered
-    master drags it, and it grows or shrinks both ways.
+- **Dragging interior column edges.** A plain left-press within 4 px either
+  side of any interior column edge, or on a shadow across it, starts a drag,
+  and only that edge follows the pointer until the button is released.
+  - The edges are every vertical boundary between adjacent columns: between
+    the masters and the stack in `tile` (and `threecol` with one stack
+    window), between any two adjacent columns in `twocol` (including between
+    masters, with or without a stack), and either side of `threecol`'s
+    master with stacks on both sides.
+  - Dragging an edge moves only the two columns bordering it, leaving other
+    columns in place. Adjusting `mfact`, `nmaster`, or `layout_defaults`
+    resets `twocol`'s masters to equal widths and `threecol`'s stacks to
+    symmetric widths.
   - **A lone window's** left and right edges drag its width, and it stays
     centered, so both sides move: the edge's distance from the work area's
-    center is half the width, from 10% to the whole width. That width is
-    the part's own (`layoutmsg single <value>`, or `single reset` for
-    the rule again) in place of the single-window rule. A second window
-    tiles as ever, and the width comes back whenever the part is down
+    center is half the width, from 10% to the whole width. When a lone
+    window spans the full work area width, its screen edges do not drag.
+    That width is the part's own (`layoutmsg single <value>`, or `single
+    reset` for the rule again) in place of the single-window rule. A second
+    window tiles as ever, and the width comes back whenever the part is down
     to one. The layout must have placed the window alone: one left alone
     without a recalculate is still where its old tile was.
   - The rows of a stack are always equal, so there's no edge to drag
-    between two of them; nor between twocol's two masters, which split
-    their side equally.
+    between two of them.
   - Anywhere else, and over a floating window, its resize zone, or a
     notification or other top or overlay layer, the press reaches the app
-    as usual. So does one on a monitor that isn't focused, under a
-    fullscreen or maximized window, or with a special workspace shown.
+    as usual. Background and bottom layers (wallpapers) sit under the tiles,
+    so a centered lone window's edge or shadow over one still drags. Presses
+    on a monitor that isn't focused, under a fullscreen or maximized window,
+    or with a special workspace shown also pass on.
   - Each press finds the edge from the windows as they are then: the
     workspace's mapped, tiled windows that aren't hidden in a group, where
     Hyprland is putting them (`at` and `size`). Their count picks the
     edges, and the box around them is the work area the drag maps to
-    `mfact`.
+    `mfact` or column weights.
   - The layout keeps no copy of where it put the tiles. Hyprland doesn't
     lay out a workspace its last tiled windows leave, so a copy would keep
     an invisible edge there.

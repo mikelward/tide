@@ -105,6 +105,58 @@ function M.tile(area, n, o)
     return append(M.rows(cols[1], m), M.rows(cols[2], n - m))
 end
 
+-- Column weights for multi-column layouts (threecol with 2+ stack windows,
+-- twocol with 2+ columns), summing to 1. Returns nil for single-column or
+-- plain 2-column mfact layouts.
+function M.col_weights(mode, n, o)
+    if n < 2 or o == nil then
+        return nil
+    end
+    if mode == "threecol" then
+        local m = clamp(o.nmaster or 1, 1, n)
+        if n - m < 2 then
+            return nil
+        end
+        if type(o.col_w) == "table" and #o.col_w == 3 then
+            return { o.col_w[1], o.col_w[2], o.col_w[3] }
+        end
+        if o.mfact == nil then
+            return nil
+        end
+        local side = (1 - o.mfact) / 2
+        return { side, o.mfact, side }
+    elseif mode == "twocol" then
+        local m = clamp(o.nmaster or 2, 1, n)
+        local k = m == n and m or m + 1
+        if k < 2 then
+            return nil
+        end
+        if type(o.col_w) == "table" and #o.col_w == k then
+            local w = {}
+            for i = 1, k do
+                w[i] = o.col_w[i]
+            end
+            return w
+        end
+        local w = {}
+        if m == n then
+            for i = 1, m do
+                w[i] = 1 / m
+            end
+        else
+            if o.mfact == nil then
+                return nil
+            end
+            for i = 1, m do
+                w[i] = o.mfact / m
+            end
+            w[m + 1] = 1 - o.mfact
+        end
+        return w
+    end
+    return nil
+end
+
 -- Master centered with a stack either side. With a single stack window
 -- there is nothing to balance, so it is master + one column. Stack windows
 -- alternate right, left, right... so adding one never moves the others to
@@ -122,8 +174,7 @@ function M.threecol(area, n, o)
         local cols = M.columns(area, { o.mfact, 1 - o.mfact })
         return append(M.rows(cols[1], m), { cols[2] })
     end
-    local side = (1 - o.mfact) / 2
-    local cols = M.columns(area, { side, o.mfact, side })
+    local cols = M.columns(area, M.col_weights("threecol", n, o))
     local nright = math.ceil(s / 2)
     local right = M.rows(cols[3], nright)
     local left = M.rows(cols[1], s - nright)
@@ -148,20 +199,16 @@ function M.twocol(area, n, o)
         return {}
     end
     local m = clamp(o.nmaster or 2, 1, n)
-    if m == n then
-        return M.columns(area, equal(n))
-    end
-    local weights = {}
-    for i = 1, m do
-        weights[i] = o.mfact / m
-    end
-    weights[m + 1] = 1 - o.mfact
-    local cols = M.columns(area, weights)
+    local w = M.col_weights("twocol", n, o) or { 1 }
+    local cols = M.columns(area, w)
     local boxes = {}
     for i = 1, m do
         boxes[i] = cols[i]
     end
-    return append(boxes, M.rows(cols[m + 1], n - m))
+    if m < n then
+        return append(boxes, M.rows(cols[m + 1], n - m))
+    end
+    return boxes
 end
 
 -- Every window fills the area; the focused one is on top.
@@ -178,22 +225,24 @@ M.modes = { "tile", "threecol", "twocol", "monocle" }
 -- mfact's range, which the layout's mfact layoutmsg clamps to as well.
 M.mfact_min, M.mfact_max = 0.1, 0.9
 
--- The split edges a pointer can drag in `mode` with `n` windows: vertical
--- lines down the whole area, each `{ x = ..., kind = ... }` with x the
--- first pixel right of the edge. Dragging one changes mfact:
+-- The interior vertical edges a pointer can drag in `mode` with `n` windows:
+-- lines down the whole area, each `{ x = ..., kind = ... }` with x the first
+-- pixel right of the edge. Screen edges are never returned.
 --   "left"   the master side spans from the area's left edge to x (tile,
---            twocol, threecol with one stack window);
---   "center" the master is centered, x is one of its sides (`side`,
---            "left" or "right"), and it grows both ways (threecol with
---            stacks either side).
--- Rows within a column are always equal, with no per-window weight to
--- drag, and twocol's masters split their side equally, so neither has an
--- edge here. A lone window and monocle have none either.
+--            threecol with one stack window), setting mfact;
+--   "col"    boundary between column `col` and `col + 1` of `ncols` (twocol
+--            with 2+ columns, threecol with stacks either side), moving only
+--            that boundary via drag_cols.
+-- Rows within a column are always equal, so they have no edge here. A lone
+-- window and monocle have none either.
 function M.split_edges(mode, area, n, o)
-    if n < 2 or o == nil or o.mfact == nil then
+    if n < 2 or o == nil then
         return {}
     end
     if mode == "tile" then
+        if o.mfact == nil then
+            return {}
+        end
         local m = clamp(o.nmaster or 1, 0, n)
         if m == 0 or m == n then
             return {}
@@ -204,23 +253,31 @@ function M.split_edges(mode, area, n, o)
         if s == 0 then
             return {}
         elseif s == 1 then
+            if o.mfact == nil then
+                return {}
+            end
             return { { x = M.columns(area, { o.mfact, 1 - o.mfact })[2].x, kind = "left" } }
         end
-        local side = (1 - o.mfact) / 2
-        local cols = M.columns(area, { side, o.mfact, side })
-        return { { x = cols[2].x, kind = "center", side = "left" }, { x = cols[3].x, kind = "center", side = "right" } }
-    elseif mode == "twocol" then
-        local m = clamp(o.nmaster or 2, 1, n)
-        if m == n then
+        local w = M.col_weights("threecol", n, o)
+        if not w then
             return {}
         end
-        -- twocol's own weights, so the edge rounds as its boxes do.
-        local weights = {}
-        for i = 1, m do
-            weights[i] = o.mfact / m
+        local cols = M.columns(area, w)
+        return {
+            { x = cols[2].x, kind = "col", col = 1, ncols = 3 },
+            { x = cols[3].x, kind = "col", col = 2, ncols = 3 },
+        }
+    elseif mode == "twocol" then
+        local w = M.col_weights("twocol", n, o)
+        if not w then
+            return {}
         end
-        weights[m + 1] = 1 - o.mfact
-        return { { x = M.columns(area, weights)[m + 1].x, kind = "left" } }
+        local cols = M.columns(area, w)
+        local edges = {}
+        for i = 1, #w - 1 do
+            edges[i] = { x = cols[i + 1].x, kind = "col", col = i, ncols = #w }
+        end
+        return edges
     end
     return {}
 end
@@ -229,20 +286,26 @@ end
 -- pixels either side of it, down the area's height. An edge's own
 -- `grab_left` or `grab_right` reaches further that way, where a shadow
 -- falls: between its `grab_top` and `grab_bottom`, or down the whole
--- height without them. nil if none does.
+-- height without them. When zones overlap, the nearest edge wins. nil if
+-- none does.
 function M.edge_at(edges, area, x, y, grab)
     if grab <= 0 or y < area.y or y >= area.y + area.h then
         return nil
     end
+    local best, best_dist
     for _, e in ipairs(edges) do
         local left, right = grab, grab
         if y >= (e.grab_top or y) and y < (e.grab_bottom or y + 1) then
             left, right = math.max(grab, e.grab_left or 0), math.max(grab, e.grab_right or 0)
         end
         if x >= e.x - left and x < e.x + right then
-            return e
+            local d = math.abs(x - e.x)
+            if not best or d < best_dist then
+                best, best_dist = e, d
+            end
         end
     end
+    return best
 end
 
 -- The mfact that puts `edge` at x, clamped to mfact's range. A centered
@@ -263,6 +326,48 @@ function M.drag_mfact(edge, area, x)
         f = (x - area.x) / area.w
     end
     return clamp(f, M.mfact_min, M.mfact_max)
+end
+
+-- New column weights (and optional updated mfact) when dragging a "col" edge
+-- to x, moving only the boundary between column edge.col and edge.col + 1.
+function M.drag_cols(mode, n, o, edge, area, x)
+    if area.w <= 0 or not edge or edge.kind ~= "col" then
+        return nil
+    end
+    local w = M.col_weights(mode, n, o)
+    local c = edge.col
+    if not w or #w ~= edge.ncols or c < 1 or c >= #w then
+        return nil
+    end
+    local prefix = 0
+    for i = 1, c - 1 do
+        prefix = prefix + w[i]
+    end
+    local pair = w[c] + w[c + 1]
+    -- Valid mfact in [0.1, 0.9] can give columns as narrow as 0.1 / (k - 1);
+    -- half that keeps every edge movable without jumping.
+    local min_w = #w == 2 and 0.1 or (0.05 / (#w - 1))
+    if min_w > pair / 2 then
+        min_w = pair / 2
+    end
+    local v = (x - area.x) / area.w
+    local left_w = clamp(v - prefix, min_w, pair - min_w)
+    w[c] = left_w
+    w[c + 1] = pair - left_w
+    local mfact
+    if mode == "threecol" then
+        mfact = clamp(w[2], M.mfact_min, M.mfact_max)
+    elseif mode == "twocol" then
+        local m = clamp(o.nmaster or 2, 1, n)
+        if m < n then
+            local sum = 0
+            for i = 1, m do
+                sum = sum + w[i]
+            end
+            mfact = clamp(sum, M.mfact_min, M.mfact_max)
+        end
+    end
+    return w, mfact
 end
 
 -- Whether the point (x, y) is inside `box`, or within `pad` pixels of it.

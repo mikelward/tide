@@ -440,12 +440,44 @@ local function layout_msg(ctx, msg)
         end
         local v = sign == "+" and o.mfact + num or sign == "-" and o.mfact - num or num
         o.mfact = geometry.clamp(v, geometry.mfact_min, geometry.mfact_max)
+        o.col_w = nil
+    elseif cmd == "cols" then
+        local w, total = {}, 0
+        for tok in arg:gmatch("%S+") do
+            local v = tonumber(tok)
+            if not v or v <= 0 or v ~= v or v == math.huge then
+                return "tide: cols expects positive weights"
+            end
+            w[#w + 1] = v
+            total = total + v
+        end
+        if #w < 2 or total <= 0 then
+            return "tide: cols expects at least two weights"
+        end
+        for i = 1, #w do
+            w[i] = w[i] / total
+        end
+        o.col_w = w
+        if st.mode == "threecol" and #w == 3 then
+            o.mfact = geometry.clamp(w[2], geometry.mfact_min, geometry.mfact_max)
+        elseif st.mode == "twocol" then
+            local n = #ctx.targets > 0 and #ctx.targets or #st.order
+            local m = geometry.clamp(o.nmaster or 2, 1, math.max(1, n))
+            if #w == m + 1 then
+                local sum = 0
+                for i = 1, m do
+                    sum = sum + w[i]
+                end
+                o.mfact = geometry.clamp(sum, geometry.mfact_min, geometry.mfact_max)
+            end
+        end
     elseif cmd == "addmaster" or cmd == "removemaster" then
         if o.nmaster == nil then
             return true
         end
         local floor = st.mode == "tile" and 0 or 1
         o.nmaster = math.max(floor, o.nmaster + (cmd == "addmaster" and 1 or -1))
+        o.col_w = nil
     elseif cmd == "reset" then
         st.opts[st.mode] = copy(config.modes[st.mode])
     elseif cmd == "single" then
@@ -461,7 +493,7 @@ local function layout_msg(ctx, msg)
     elseif cmd == "refresh" then
         return true
     else
-        return "tide: expected mode, next, prev, last, monocle, mfact, addmaster, removemaster, reset, single or refresh"
+        return "tide: expected mode, next, prev, last, monocle, mfact, cols, addmaster, removemaster, reset, single or refresh"
     end
     return true
 end
@@ -1042,10 +1074,20 @@ local function stop_drag()
     end
 end
 
--- One step of a drag: the mfact that puts the edge under the pointer, sent
--- as a layoutmsg when it changes. A layoutmsg goes to the focused
--- monitor's workspace, so a step is skipped while that's not the dragged
--- one, and a mode change ends the drag.
+local function format_cols(w)
+    if not w then
+        return nil
+    end
+    local parts = {}
+    for i = 1, #w do
+        parts[i] = string.format("%.6f", w[i])
+    end
+    return table.concat(parts, " ")
+end
+
+-- One step of a drag: moves only the dragged edge, sent as a layoutmsg when
+-- it changes. A layoutmsg goes to the focused monitor's workspace, so a step
+-- is skipped while that's not the dragged one, and a mode change ends the drag.
 local function drag_step()
     if not drag then
         stop_drag()
@@ -1079,6 +1121,15 @@ local function drag_step()
         if v ~= drag.single then
             drag.single = v
             hl.dispatch(hl.dsp.layout(string.format("single %.4f", v)))
+        end
+        return
+    end
+    if drag.edge.kind == "col" then
+        local w = geometry.drag_cols(drag.mode, drag.n, st.opts[drag.mode], drag.edge, drag.area, x)
+        local s = format_cols(w)
+        if s and s ~= drag.cols then
+            drag.cols = s
+            hl.dispatch(hl.dsp.layout("cols " .. s))
         end
         return
     end
@@ -1128,12 +1179,17 @@ function M.drag_press()
     local edges
     if #boxes == 1 and #st.order == 1 and st.area then
         -- A lone window: either side drags its width, centered, in the
-        -- work area, which its own box doesn't cover. Only once the layout
-        -- has placed it alone: one left alone without a recalculate is
-        -- still where its old tile was.
+        -- work area, which its own box doesn't cover. Screen edges on a
+        -- full-width lone window do not drag. Only once the layout has
+        -- placed it alone: one left alone without a recalculate is still
+        -- where its old tile was.
         local b = boxes[1]
         area = st.area
-        edges = { { x = b.x, kind = "lone", side = "left" }, { x = b.x + b.w, kind = "lone", side = "right" } }
+        if b.w < area.w then
+            edges = { { x = b.x, kind = "lone", side = "left" }, { x = b.x + b.w, kind = "lone", side = "right" } }
+        else
+            edges = {}
+        end
     else
         edges = geometry.split_edges(st.mode, area, #boxes, o)
     end
@@ -1150,7 +1206,11 @@ function M.drag_press()
     if edge.kind == "lone" and area.w > 0 then
         single = tonumber(string.format("%.4f", boxes[1].w / area.w))
     end
-    drag = { ws = id, mode = st.mode, edge = edge, area = area, offset = pos.x - edge.x, mfact = o.mfact, single = single }
+    local cols = edge.kind == "col" and format_cols(geometry.col_weights(st.mode, #boxes, o)) or nil
+    drag = {
+        ws = id, mode = st.mode, edge = edge, area = area, n = #boxes,
+        offset = pos.x - edge.x, mfact = o.mfact, single = single, cols = cols,
+    }
     if drag_timer then
         drag_timer:set_enabled(true)
     else
