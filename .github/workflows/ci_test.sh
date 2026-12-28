@@ -81,26 +81,41 @@ check "an update that keeps failing stops after four tries and fails the step" \
     'test "$status" -ne 0 && test "$attempts" -eq 4'
 check "without installing" 'test -z "$out"'
 
-# One workflow-level concurrency group: a pull request's runs share one, keyed
-# by number, and a newer push cancels the stale run; a push to main is keyed by
+# One workflow-level concurrency group: a pull request's runs on one event
+# share one, keyed by event and number, and a newer push cancels the stale run; a push to main is keyed by
 # commit so no main run is canceled; an `edited` run queues rather than
 # cancels, since GitHub doesn't promise to start runs in event order and it
 # could cancel the only run on a newer head.
 main_event="(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))"
 check "ci.yml declares one workflow-level concurrency block" 'test "$(grep -c "^concurrency:$" "$ci")" -eq 1'
-check "the group keys a pull request by number and main by commit" \
-    'grep -qxF "  group: ci-\${{ $main_event && format('"'"'main-{0}'"'"', github.sha) || github.event.pull_request.number || github.ref }}" "$ci"'
+check "the group keys a pull request by event and number and main by commit" \
+    'grep -qxF "  group: ci-\${{ $main_event && format('"'"'main-{0}'"'"', github.sha) || format('"'"'{0}-{1}'"'"', github.event_name, github.event.pull_request.number || github.ref) }}" "$ci"'
 check "a push cancels the stale run, never main or an edit" \
     'grep -qxF "  cancel-in-progress: \${{ !$main_event && github.event.action != '"'"'edited'"'"' }}" "$ci"'
 check "an edit still starts a run" 'grep -qF "types: [opened, synchronize, reopened, edited]" "$ci"'
 
-# Every job gates the merge: lanes waits for each one and passes on its
-# result, so a job left out could fail without holding the pull request.
-lanes_job=$(job lanes)
-for name in $(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$ci" | grep -vx -e lanes -e classify); do
-    check "lanes waits for $name" 'printf "%s\n" "$lanes_job" | grep -q "needs: \[.*\b$name\b.*\]"'
-    check "and passes on its result" 'printf "%s\n" "$lanes_job" | grep -qF "$name=\${{ needs.$name.result }}"'
+# Every job gates the merge: lanes and finalize, which posts the same verdict as
+# the lanes App, wait for each one and pass on its result, so a job left out
+# could fail without holding the pull request.
+for gate in lanes finalize; do
+    gate_job=$(job "$gate")
+    for name in $(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$ci" | grep -vx -e lanes -e classify -e init -e finalize); do
+        check "$gate waits for $name" 'printf "%s\n" "$gate_job" | grep -q "needs: \[.*\b$name\b.*\]"'
+        check "and passes on its result" 'printf "%s\n" "$gate_job" | grep -qF "$name=\${{ needs.$name.result }}"'
+    done
 done
+
+# Under pull_request_target only main's copy of the file may read the lanes
+# App's key, and a checkout that names no ref gets main, which would pass
+# whatever the pull request changed. Neither mistake turns a job red.
+holders=$(awk '/^  [a-z][a-z-]*:$/ { name = $1 } /secrets\.|^    environment:/ { print name }' "$ci" | sort -u | tr '\n' ' ')
+check "only init and finalize read the App's key" 'test "$holders" = "finalize: init: "'
+for name in init finalize; do
+    check "$name runs only for main" 'job "$name" | grep -q "^    if: .*github.ref == '"'"'refs/heads/main'"'"'"'
+    check "$name runs no commands" '! job "$name" | grep -q "^ *\(- \)\{0,1\}run:"'
+done
+checkouts=$(grep -c 'uses: actions/checkout@' "$ci")
+check "every checkout names the merge ref" 'test "$checkouts" -gt 0 && test "$(grep -c "ref: .*refs/pull/{0}/merge" "$ci")" -eq "$checkouts"'
 
 echo "ci_test.sh: $passed passed, $failures failed"
 test "$failures" -eq 0
