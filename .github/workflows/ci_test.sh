@@ -94,16 +94,17 @@ check "a push cancels the stale run, never main or an edit" \
     'grep -qxF "  cancel-in-progress: \${{ !$main_event && github.event.action != '"'"'edited'"'"' }}" "$ci"'
 check "an edit still starts a run" 'grep -qF "types: [opened, synchronize, reopened, edited]" "$ci"'
 
-# Every job gates the merge: lanes and finalize, which posts the same verdict as
-# the lanes App, wait for each one and pass on its result, so a job left out
-# could fail without holding the pull request.
-for gate in lanes finalize; do
-    gate_job=$(job "$gate")
-    for name in $(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$ci" | grep -vx -e lanes -e classify -e init -e finalize); do
-        check "$gate waits for $name" 'printf "%s\n" "$gate_job" | grep -q "needs: \[.*\b$name\b.*\]"'
-        check "and passes on its result" 'printf "%s\n" "$gate_job" | grep -qF "$name=\${{ needs.$name.result }}"'
-    done
+# Every job gates the merge: finalize, which posts the verdict as the lanes App,
+# waits for each one and passes on its result, so a job left out could fail
+# without holding the pull request.
+finalize_job=$(job finalize)
+for name in $(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$ci" | grep -vx -e classify -e init -e finalize); do
+    check "finalize waits for $name" 'printf "%s\n" "$finalize_job" | grep -q "needs: \[.*\b$name\b.*\]"'
+    check "and passes on its result" 'printf "%s\n" "$finalize_job" | grep -qF "$name=\${{ needs.$name.result }}"'
 done
+check "finalize posts a verdict however those jobs ended" 'printf "%s\n" "$finalize_job" | grep -qF "!cancelled()"'
+check "a pull request starts one run, from main's copy" \
+    'grep -q "^  pull_request_target:$" "$ci" && ! grep -q "^  pull_request:$" "$ci"'
 
 # Under pull_request_target only main's copy of the file may read the lanes
 # App's key, and a checkout that names no ref gets main, which would pass
